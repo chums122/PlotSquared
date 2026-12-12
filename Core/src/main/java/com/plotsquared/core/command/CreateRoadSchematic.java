@@ -30,7 +30,6 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 @CommandDeclaration(command = "createroadschematic",
-        aliases = {"crs"},
         category = CommandCategory.ADMINISTRATION,
         requiredType = RequiredType.PLAYER,
         permission = "plots.createroadschematic",
@@ -61,7 +60,7 @@ public class CreateRoadSchematic extends SubCommand {
         this.hybridUtils.setupRoadSchematic(plot);
         player.sendMessage(
                 TranslatableCaption.of("schematics.schematic_road_created"),
-                TagResolver.resolver("command", Tag.inserting(Component.text("/plot debugroadregen")))
+                TagResolver.resolver("command", Tag.inserting(Component.text("/plot debugroadregen plot")))
         );
         return true;
     }

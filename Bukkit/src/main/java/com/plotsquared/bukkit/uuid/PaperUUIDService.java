@@ -38,7 +38,8 @@ public class PaperUUIDService implements UUIDService {
         final List<UUIDMapping> mappings = new ArrayList<>(uuids.size());
         for (final UUID uuid : uuids) {
             final PlayerProfile playerProfile = Bukkit.createProfile(uuid);
-            if ((playerProfile.isComplete() || playerProfile.completeFromCache()) && playerProfile.getId() != null) {
+            if ((playerProfile.isComplete() || playerProfile.completeFromCache()) && playerProfile.getId() != null
+                    && playerProfile.getName() != null) {
                 mappings.add(new UUIDMapping(playerProfile.getId(), playerProfile.getName()));
             }
         }
@@ -51,7 +52,7 @@ public class PaperUUIDService implements UUIDService {
         for (final String username : usernames) {
             final PlayerProfile playerProfile = Bukkit.createProfile(username);
             if ((playerProfile.isComplete() || playerProfile.completeFromCache()) && playerProfile.getId() != null) {
-                mappings.add(new UUIDMapping(playerProfile.getId(), playerProfile.getName()));
+                mappings.add(new UUIDMapping(playerProfile.getId(), username));
             }
         }
         return mappings;

@@ -25,7 +25,6 @@ import com.plotsquared.core.configuration.caption.StaticCaption;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
 import com.plotsquared.core.events.PlotFlagRemoveEvent;
 import com.plotsquared.core.events.Result;
-import com.plotsquared.core.location.Location;
 import com.plotsquared.core.permissions.Permission;
 import com.plotsquared.core.player.MetaDataAccess;
 import com.plotsquared.core.player.PlayerMetaDataKeys;
@@ -34,7 +33,6 @@ import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotTitle;
 import com.plotsquared.core.plot.PlotWeather;
-import com.plotsquared.core.plot.comment.CommentManager;
 import com.plotsquared.core.plot.flag.GlobalFlagContainer;
 import com.plotsquared.core.plot.flag.PlotFlag;
 import com.plotsquared.core.plot.flag.implementations.DenyExitFlag;
@@ -45,7 +43,6 @@ import com.plotsquared.core.plot.flag.implementations.GamemodeFlag;
 import com.plotsquared.core.plot.flag.implementations.GreetingFlag;
 import com.plotsquared.core.plot.flag.implementations.GuestGamemodeFlag;
 import com.plotsquared.core.plot.flag.implementations.HealFlag;
-import com.plotsquared.core.plot.flag.implementations.MusicFlag;
 import com.plotsquared.core.plot.flag.implementations.NotifyEnterFlag;
 import com.plotsquared.core.plot.flag.implementations.NotifyLeaveFlag;
 import com.plotsquared.core.plot.flag.implementations.PlotTitleFlag;
@@ -59,8 +56,6 @@ import com.plotsquared.core.util.task.TaskManager;
 import com.plotsquared.core.util.task.TaskTime;
 import com.sk89q.worldedit.world.gamemode.GameMode;
 import com.sk89q.worldedit.world.gamemode.GameModes;
-import com.sk89q.worldedit.world.item.ItemType;
-import com.sk89q.worldedit.world.item.ItemTypes;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
@@ -268,39 +263,6 @@ public class PlotListener {
 
             player.setWeather(plot.getFlag(WeatherFlag.class));
 
-            ItemType musicFlag = plot.getFlag(MusicFlag.class);
-
-            try (final MetaDataAccess<Location> musicMeta =
-                         player.accessTemporaryMetaData(PlayerMetaDataKeys.TEMPORARY_MUSIC)) {
-                if (musicFlag != null) {
-                    final String rawId = musicFlag.getId();
-                    if (rawId.contains("disc") || musicFlag == ItemTypes.AIR) {
-                        Location location = player.getLocation();
-                        Location lastLocation = musicMeta.get().orElse(null);
-                        if (lastLocation != null) {
-                            plot.getCenter(center -> player.playMusic(center.add(0, Short.MAX_VALUE, 0), musicFlag));
-                            if (musicFlag == ItemTypes.AIR) {
-                                musicMeta.remove();
-                            }
-                        }
-                        if (musicFlag != ItemTypes.AIR) {
-                            try {
-                                musicMeta.set(location);
-                                plot.getCenter(center -> player.playMusic(center.add(0, Short.MAX_VALUE, 0), musicFlag));
-                            } catch (Exception ignored) {
-                            }
-                        }
-                    }
-                } else {
-                    musicMeta.get().ifPresent(lastLoc -> {
-                        musicMeta.remove();
-                        player.playMusic(lastLoc, ItemTypes.AIR);
-                    });
-                }
-            }
-
-            CommentManager.sendTitle(player, plot);
-
             if (titles && !player.getAttribute("disabletitles")) {
                 String title;
                 String subtitle;
@@ -476,14 +438,6 @@ public class PlotListener {
                 final PlotWeather plotWeather = plot.getFlag(WeatherFlag.class);
                 if (plotWeather != PlotWeather.OFF) {
                     player.setWeather(PlotWeather.WORLD);
-                }
-
-                try (final MetaDataAccess<Location> musicAccess =
-                             player.accessTemporaryMetaData(PlayerMetaDataKeys.TEMPORARY_MUSIC)) {
-                    musicAccess.get().ifPresent(lastLoc -> {
-                        musicAccess.remove();
-                        player.playMusic(lastLoc, ItemTypes.AIR);
-                    });
                 }
 
                 feedRunnable.remove(player.getUUID());

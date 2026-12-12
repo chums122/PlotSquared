@@ -40,20 +40,15 @@ import com.plotsquared.core.permissions.PermissionProfile;
 import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotCluster;
-import com.plotsquared.core.plot.PlotId;
 import com.plotsquared.core.plot.PlotWeather;
 import com.plotsquared.core.plot.flag.implementations.DoneFlag;
 import com.plotsquared.core.plot.world.PlotAreaManager;
-import com.plotsquared.core.plot.world.SinglePlotArea;
-import com.plotsquared.core.plot.world.SinglePlotAreaManager;
 import com.plotsquared.core.synchronization.LockRepository;
 import com.plotsquared.core.util.EventDispatcher;
 import com.plotsquared.core.util.query.PlotQuery;
 import com.plotsquared.core.util.task.RunnableVal;
-import com.plotsquared.core.util.task.TaskManager;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.world.gamemode.GameMode;
-import com.sk89q.worldedit.world.item.ItemType;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -65,7 +60,6 @@ import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
@@ -109,7 +103,6 @@ public abstract class PlotPlayer<P> implements CommandCaller, OfflinePlotPlayer,
      */
     private ConcurrentHashMap<String, Object> meta;
     private int hash;
-    private Locale locale;
     // Delayed initialisation
     private PermissionProfile permissionProfile;
 
@@ -172,7 +165,7 @@ public abstract class PlotPlayer<P> implements CommandCaller, OfflinePlotPlayer,
         }
         final Collection<PlotPlayer<?>> players = new LinkedList<>();
         for (final PlotPlayer<?> player : debugModeEnabled) {
-            if (player.getCurrentPlot().equals(plot)) {
+            if (plot.equals(player.getCurrentPlot())) {
                 players.add(player);
             }
         }
@@ -605,21 +598,6 @@ public abstract class PlotPlayer<P> implements CommandCaller, OfflinePlotPlayer,
     public abstract void setFlight(boolean fly);
 
     /**
-     * Play music at a location for this player.
-     *
-     * @param location where to play the music
-     * @param id       the record item id
-     */
-    public abstract void playMusic(@NonNull Location location, @NonNull ItemType id);
-
-    /**
-     * Check if this player is banned.
-     *
-     * @return {@code true} if the player is banned, {@code false} otherwise.
-     */
-    public abstract boolean isBanned();
-
-    /**
      * Kick this player from the game.
      *
      * @param message the reason for the kick
@@ -640,30 +618,8 @@ public abstract class PlotPlayer<P> implements CommandCaller, OfflinePlotPlayer,
      */
     public void unregister() {
         Plot plot = getCurrentPlot();
-        if (plot != null && Settings.Enabled_Components.PERSISTENT_META && plot
-                .getArea() instanceof SinglePlotArea) {
-            PlotId id = plot.getId();
-            int x = id.getX();
-            int z = id.getY();
-            ByteBuffer buffer = ByteBuffer.allocate(14);
-            buffer.putShort((short) x);
-            buffer.putShort((short) z);
-            Location location = getLocation();
-            buffer.putInt(location.getX());
-            buffer.putShort((short) location.getY());
-            buffer.putInt(location.getZ());
-            setPersistentMeta("quitLocV2", buffer.array());
-        } else if (hasPersistentMeta("quitLocV2")) {
-            removePersistentMeta("quitLocV2");
-        }
         if (plot != null) {
             this.eventDispatcher.callLeave(this, plot);
-        }
-        if (Settings.Enabled_Components.BAN_DELETER && isBanned()) {
-            for (Plot owned : getPlots()) {
-                owned.getPlotModificationManager().deletePlot(null, null);
-                LOGGER.info("Plot {} was deleted + cleared due to {} getting banned", owned.getId(), getName());
-            }
         }
         if (PlotSquared.platform().expireManager() != null) {
             PlotSquared.platform().expireManager().storeDate(getUUID(), System.currentTimeMillis());
@@ -722,76 +678,23 @@ public abstract class PlotPlayer<P> implements CommandCaller, OfflinePlotPlayer,
                                 if (PlotPlayer.this.getAttribute("debug")) {
                                     debugModeEnabled.add(PlotPlayer.this);
                                 }
-
-                                if (!Settings.Teleport.ON_LOGIN) {
-                                    return;
-                                }
-                                PlotAreaManager manager = PlotPlayer.this.plotAreaManager;
-
-                                if (!(manager instanceof SinglePlotAreaManager)) {
-                                    return;
-                                }
-                                PlotArea area = ((SinglePlotAreaManager) manager).getArea();
-                                boolean V2 = false;
-                                byte[] arr = PlotPlayer.this.getPersistentMeta("quitLoc");
-                                if (arr == null) {
-                                    arr = PlotPlayer.this.getPersistentMeta("quitLocV2");
-                                    if (arr == null) {
-                                        return;
-                                    }
-                                    V2 = true;
-                                    removePersistentMeta("quitLocV2");
-                                } else {
-                                    removePersistentMeta("quitLoc");
-                                }
-
-                                if (!getMeta("teleportOnLogin", true)) {
-                                    return;
-                                }
-                                ByteBuffer quitWorld = ByteBuffer.wrap(arr);
-                                final int plotX = quitWorld.getShort();
-                                final int plotZ = quitWorld.getShort();
-                                PlotId id = PlotId.of(plotX, plotZ);
-                                int x = quitWorld.getInt();
-                                int y = V2 ? quitWorld.getShort() : (quitWorld.get() & 0xFF);
-                                int z = quitWorld.getInt();
-                                Plot plot = area.getOwnedPlot(id);
-
-                                if (plot == null) {
-                                    return;
-                                }
-
-                                final Location location = Location.at(plot.getWorldName(), x, y, z);
-                                if (plot.isLoaded()) {
-                                    TaskManager.runTask(() -> {
-                                        if (getMeta("teleportOnLogin", true)) {
-                                            teleport(location, TeleportCause.LOGIN);
-                                            sendMessage(
-                                                    TranslatableCaption.of("teleport.teleported_to_plot"));
-                                        }
-                                    });
-                                } else if (!PlotSquared.get().isMainThread(Thread.currentThread())) {
-                                    if (getMeta("teleportOnLogin", true)) {
-                                        plot.teleportPlayer(
-                                                PlotPlayer.this,
-                                                result -> TaskManager.runTask(() -> {
-                                                    if (getMeta("teleportOnLogin", true)) {
-                                                        if (plot.isLoaded()) {
-                                                            teleport(location, TeleportCause.LOGIN);
-                                                            sendMessage(TranslatableCaption
-                                                                    .of("teleport.teleported_to_plot"));
-                                                        }
-                                                    }
-                                                })
-                                        );
-                                    }
-                                }
                             } catch (Throwable e) {
                                 LOGGER.error("Error populating persistent meta for player {}", PlotPlayer.this.getName(), e);
                             }
                         }
                     }
             );
+        }
+    }
+
+    /** Reflect a committed grant debit in memory without scheduling a second database write. */
+    public int applyGrantDebit(int cost) {
+        var key = PlayerMetaDataKeys.PERSISTENT_GRANTED_PLOTS;
+        try (var grants = accessPersistentMetaData(key)) {
+            int left = Math.max(0, grants.get().orElse(0) - cost);
+            if (left == 0) this.metaMap.remove(key.toString());
+            else this.metaMap.put(key.toString(), Ints.toByteArray(left));
+            return left;
         }
     }
 
@@ -1075,19 +978,7 @@ public abstract class PlotPlayer<P> implements CommandCaller, OfflinePlotPlayer,
     @NonNull
     @Override
     public Locale getLocale() {
-        if (this.locale == null) {
-            this.locale = Locale.forLanguageTag(Settings.Enabled_Components.DEFAULT_LOCALE);
-        }
-        return this.locale;
-    }
-
-    @Override
-    public void setLocale(final @NonNull Locale locale) {
-        if (!PlotSquared.get().getCaptionMap(TranslatableCaption.DEFAULT_NAMESPACE).supportsLocale(locale)) {
-            this.locale = Locale.forLanguageTag(Settings.Enabled_Components.DEFAULT_LOCALE);
-        } else {
-            this.locale = locale;
-        }
+        return PlotSquared.platform().getLocale();
     }
 
     @Override

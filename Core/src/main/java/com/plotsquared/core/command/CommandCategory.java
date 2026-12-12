@@ -47,10 +47,6 @@ public enum CommandCategory implements Caption {
      */
     SETTINGS(TranslatableCaption.of("category.command_category_settings")),
     /**
-     * Chat.
-     */
-    CHAT(TranslatableCaption.of("category.command_category_chat")),
-    /**
      * Web.
      */
     SCHEMATIC(TranslatableCaption.of("category.command_category_schematic")),

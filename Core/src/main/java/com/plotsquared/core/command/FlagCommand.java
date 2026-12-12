@@ -65,7 +65,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @CommandDeclaration(command = "flag",
-        aliases = {"f", "flag"},
         usage = "/plot flag <set | remove | add | list | info> <flag> <value>",
         category = CommandCategory.SETTINGS,
         requiredType = RequiredType.NONE,
@@ -246,9 +245,7 @@ public final class FlagCommand extends Command {
             RunnableVal3<Command, Runnable, Runnable> confirm,
             RunnableVal2<Command, CommandResult> whenDone
     ) throws CommandException {
-        if (args.length == 0 || !Arrays
-                .asList("set", "s", "list", "l", "delete", "remove", "r", "add", "a", "info", "i")
-                .contains(args[0].toLowerCase(Locale.ENGLISH))) {
+        if (args.length == 0 || getCommand(args[0].toLowerCase(Locale.ENGLISH)) == null) {
             new HelpMenu(player).setCategory(CommandCategory.SETTINGS)
                     .setCommands(this.getCommands()).generateMaxPages()
                     .generatePage(0, getParent().toString(), player).render();
@@ -318,7 +315,6 @@ public final class FlagCommand extends Command {
     }
 
     @CommandDeclaration(command = "set",
-            aliases = {"s", "set"},
             usage = "/plot flag set <flag> <value>",
             category = CommandCategory.SETTINGS,
             requiredType = RequiredType.NONE,
@@ -383,7 +379,6 @@ public final class FlagCommand extends Command {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     @CommandDeclaration(command = "add",
-            aliases = {"a", "add"},
             usage = "/plot flag add <flag> <value>",
             category = CommandCategory.SETTINGS,
             requiredType = RequiredType.NONE,
@@ -458,7 +453,7 @@ public final class FlagCommand extends Command {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     @CommandDeclaration(command = "remove",
-            aliases = {"r", "remove", "delete"},
+            aliases = {"delete"},
             usage = "/plot flag remove <flag> [values]",
             category = CommandCategory.SETTINGS,
             requiredType = RequiredType.NONE,
@@ -585,7 +580,7 @@ public final class FlagCommand extends Command {
     }
 
     @CommandDeclaration(command = "list",
-            aliases = {"l", "list", "flags"},
+            aliases = {"flags"},
             usage = "/plot flag list",
             category = CommandCategory.SETTINGS,
             requiredType = RequiredType.NONE,
@@ -635,7 +630,6 @@ public final class FlagCommand extends Command {
     }
 
     @CommandDeclaration(command = "info",
-            aliases = {"i", "info"},
             usage = "/plot flag info <flag>",
             category = CommandCategory.SETTINGS,
             requiredType = RequiredType.NONE,

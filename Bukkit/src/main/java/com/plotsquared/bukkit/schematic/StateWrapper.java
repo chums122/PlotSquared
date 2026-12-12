@@ -21,7 +21,6 @@ package com.plotsquared.bukkit.schematic;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.plotsquared.bukkit.util.BukkitUtil;
-import com.plotsquared.bukkit.util.PaperSupport;
 import com.sk89q.jnbt.ByteTag;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.ListTag;
@@ -61,7 +60,6 @@ public class StateWrapper {
 
     public CompoundTag tag;
 
-    private boolean paperErrorTextureSent = false;
     private static final Logger LOGGER = LogManager.getLogger("PlotSquared/" + StateWrapper.class.getSimpleName());
 
     public StateWrapper(CompoundTag tag) {
@@ -268,13 +266,6 @@ public class StateWrapper {
                     }
                     String textureValue = textureCompound.getString("Value");
                     if (textureValue == null) {
-                        return false;
-                    }
-                    if (!PaperSupport.isPaper()) {
-                        if (!paperErrorTextureSent) {
-                            paperErrorTextureSent = true;
-                            LOGGER.error("Failed to populate skull data in your road schematic - This is a Spigot limitation.");
-                        }
                         return false;
                     }
                     final PlayerProfile profile = Bukkit.createProfile(UUID.randomUUID());

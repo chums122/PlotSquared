@@ -88,7 +88,7 @@ public class Done extends SubCommand {
         }
         plot.addRunning();
         player.sendMessage(
-                TranslatableCaption.of("web.generating_link"),
+                TranslatableCaption.of("done.processing_plot"),
                 TagResolver.resolver("plot", Tag.inserting(Component.text(plot.getId().toString())))
         );
         final Settings.Auto_Clear doneRequirements = Settings.AUTO_CLEAR.get("done");
@@ -101,7 +101,7 @@ public class Done extends SubCommand {
                 public void run(PlotAnalysis value) {
                     plot.removeRunning();
                     boolean result =
-                            value.getComplexity(doneRequirements) >= doneRequirements.THRESHOLD;
+                            value != null && value.getComplexity(doneRequirements) >= doneRequirements.THRESHOLD;
                     finish(plot, player, result);
                 }
             });

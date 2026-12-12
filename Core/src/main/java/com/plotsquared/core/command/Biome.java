@@ -37,7 +37,7 @@ import java.util.stream.Collectors;
 @CommandDeclaration(command = "setbiome",
         permission = "plots.set.biome",
         usage = "/plot biome [biome]",
-        aliases = {"biome", "sb", "setb", "b"},
+        aliases = {"biome"},
         category = CommandCategory.APPEARANCE,
         requiredType = RequiredType.NONE)
 public class Biome extends SetCommand {

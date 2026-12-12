@@ -34,7 +34,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 @CommandDeclaration(command = "unlink",
-        aliases = {"u", "unmerge"},
+        aliases = {"unmerge"},
         usage = "/plot unlink [createroads]",
         requiredType = RequiredType.PLAYER,
         category = CommandCategory.SETTINGS,

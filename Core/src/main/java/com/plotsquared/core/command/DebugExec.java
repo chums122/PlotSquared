@@ -20,6 +20,7 @@ package com.plotsquared.core.command;
 
 import com.google.inject.Inject;
 import com.plotsquared.core.PlotSquared;
+import com.plotsquared.core.configuration.Settings;
 import com.plotsquared.core.configuration.caption.StaticCaption;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
 import com.plotsquared.core.events.PlotFlagRemoveEvent;
@@ -30,6 +31,7 @@ import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.expiration.PlotAnalysis;
 import com.plotsquared.core.plot.flag.GlobalFlagContainer;
+import com.plotsquared.core.plot.flag.InternalFlag;
 import com.plotsquared.core.plot.flag.PlotFlag;
 import com.plotsquared.core.plot.world.PlotAreaManager;
 import com.plotsquared.core.util.EventDispatcher;
@@ -43,7 +45,6 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -51,7 +52,6 @@ import java.util.stream.Stream;
 
 @CommandDeclaration(command = "debugexec",
         permission = "plots.admin",
-        aliases = {"exec", "$"},
         category = CommandCategory.DEBUG)
 public class DebugExec extends SubCommand {
 
@@ -105,6 +105,10 @@ public class DebugExec extends SubCommand {
                     this.hybridUtils.analyzePlot(plot, new RunnableVal<>() {
                         @Override
                         public void run(PlotAnalysis value) {
+                            if (value == null) {
+                                player.sendMessage(TranslatableCaption.of("debug.analysis_failed"));
+                                return;
+                            }
                             player.sendMessage(
                                     TranslatableCaption.of("debugexec.analyze_done"),
                                     TagResolver.resolver("command", Tag.inserting(Component.text("/plot debugexec analyze")))
@@ -119,7 +123,7 @@ public class DebugExec extends SubCommand {
                                 TranslatableCaption.of("commandconfig.command_syntax"),
                                 TagResolver.resolver(
                                         "value",
-                                        Tag.inserting(Component.text("/plot debugexec analyze <threshold>"))
+                                        Tag.inserting(Component.text("/plot debugexec calibrate-analysis <threshold>"))
                                 )
                         );
                         player.sendMessage(TranslatableCaption.of("debugexec.threshold_default"));
@@ -128,6 +132,9 @@ public class DebugExec extends SubCommand {
                     double threshold;
                     try {
                         threshold = Integer.parseInt(args[1]) / 100d;
+                        if (threshold <= 0 || threshold >= 1) {
+                            throw new NumberFormatException("Expected a percentage from 1 to 99");
+                        }
                     } catch (NumberFormatException ignored) {
                         player.sendMessage(
                                 TranslatableCaption.of("debugexec.invalid_threshold"),
@@ -143,6 +150,10 @@ public class DebugExec extends SubCommand {
                     return true;
                 }
                 case "start-expire" -> {
+                    if (!Settings.Enabled_Components.PLOT_EXPIRY) {
+                        player.sendMessage(StaticCaption.of("<prefix>Plot expiry is disabled in settings.yml."));
+                        return false;
+                    }
                     if (PlotSquared.platform().expireManager().runAutomatedTask()) {
                         player.sendMessage(TranslatableCaption.of("debugexec.expiry_started"));
                     } else {
@@ -166,22 +177,31 @@ public class DebugExec extends SubCommand {
                         );
                         return false;
                     }
-                    String flag = args[1];
-                    final PlotFlag<?, ?> flagInstance =
-                            GlobalFlagContainer.getInstance().getFlagFromString(flag);
-                    if (flagInstance != null) {
+                    PlotFlag<?, ?> flag = GlobalFlagContainer.getInstance().getFlagFromString(args[1]);
+                    if (flag == null || flag instanceof InternalFlag) {
+                        player.sendMessage(TranslatableCaption.of("flag.not_valid_flag"));
+                        return false;
+                    }
+                    if (!player.hasPermission("plots.confirm", true)) {
+                        return false;
+                    }
+                    CmdConfirm.addPending(player, "/plot debugexec remove-flag " + flag.getName()
+                            + " (ALL plots in ALL loaded worlds)", () -> {
+                        if (!canExecute(player, true)) {
+                            return;
+                        }
+                        int changed = 0;
                         for (Plot plot : PlotQuery.newQuery().whereBasePlot()) {
-                            PlotFlagRemoveEvent event = this.eventDispatcher
-                                    .callFlagRemove(flagInstance, plot);
-                            if (event.getEventResult() != Result.DENY) {
-                                plot.removeFlag(event.getFlag());
+                            PlotFlagRemoveEvent event = this.eventDispatcher.callFlagRemove(flag, plot);
+                            if (event.getEventResult() != Result.DENY && plot.removeFlag(event.getFlag())) {
+                                changed++;
                             }
                         }
-                    }
-                    player.sendMessage(
-                            TranslatableCaption.of("debugexec.cleared_flag"),
-                            TagResolver.resolver("value", Tag.inserting(Component.text(flag)))
-                    );
+                        player.sendMessage(
+                                TranslatableCaption.of("debugexec.cleared_flag"),
+                                TagResolver.resolver("value", Tag.inserting(Component.text(flag.getName() + " (" + changed + " plots)")))
+                        );
+                    });
                     return true;
                 }
                 case "start-rgar" -> {
@@ -203,12 +223,7 @@ public class DebugExec extends SubCommand {
                         );
                         return false;
                     }
-                    boolean result;
-                    if (HybridUtils.regions != null) {
-                        result = this.hybridUtils.scheduleRoadUpdate(area, HybridUtils.regions, 0, new LinkedHashSet<>());
-                    } else {
-                        result = this.hybridUtils.scheduleRoadUpdate(area, 0);
-                    }
+                    boolean result = this.hybridUtils.scheduleRoadUpdate(area, 0);
                     if (!result) {
                         player.sendMessage(TranslatableCaption.of("debugexec.mass_schematic_update_in_progress"));
                         return false;
@@ -216,11 +231,10 @@ public class DebugExec extends SubCommand {
                     return true;
                 }
                 case "stop-rgar" -> {
-                    if (!HybridUtils.UPDATE) {
+                    if (!HybridUtils.stopRoadUpdate()) {
                         player.sendMessage(TranslatableCaption.of("debugexec.task_not_running"));
                         return false;
                     }
-                    HybridUtils.UPDATE = false;
                     player.sendMessage(TranslatableCaption.of("debugexec.task_cancelled"));
                     return true;
                 }
@@ -234,7 +248,7 @@ public class DebugExec extends SubCommand {
     @Override
     public Collection<Command> tab(final PlotPlayer<?> player, String[] args, boolean space) {
         return Stream.of("analyze", "calibrate-analysis", "start-expire", "stop-expire", "remove-flag", "start-rgar", "stop-rgar")
-                .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ENGLISH)))
+                .filter(value -> args.length == 0 || value.startsWith(args[0].toLowerCase(Locale.ENGLISH)))
                 .map(value -> new Command(null, false, value, "plots.admin", RequiredType.NONE, null) {
                 }).collect(Collectors.toList());
     }

@@ -33,13 +33,11 @@ import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotWeather;
 import com.plotsquared.core.plot.world.PlotAreaManager;
-import com.plotsquared.core.plot.world.SinglePlotAreaManager;
 import com.plotsquared.core.util.EventDispatcher;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.world.gamemode.GameMode;
 import com.sk89q.worldedit.world.gamemode.GameModes;
-import com.sk89q.worldedit.world.item.ItemType;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -72,7 +70,7 @@ public class ConsolePlayer extends PlotPlayer<Actor> {
             area = null;
         }
         Location location;
-        if (area != null && !(plotAreaManager instanceof SinglePlotAreaManager)) {
+        if (area != null) {
             CuboidRegion region = area.getRegion();
             location = Location.at(area.getWorldName(),
                     region.getMinimumPoint().getX() + region.getMaximumPoint().getX() / 2, 0,
@@ -225,20 +223,11 @@ public class ConsolePlayer extends PlotPlayer<Actor> {
     }
 
     @Override
-    public void playMusic(@NonNull Location location, @NonNull ItemType id) {
-    }
-
-    @Override
     public void kick(String message) {
     }
 
     @Override
     public void stopSpectating() {
-    }
-
-    @Override
-    public boolean isBanned() {
-        return false;
     }
 
     @Override

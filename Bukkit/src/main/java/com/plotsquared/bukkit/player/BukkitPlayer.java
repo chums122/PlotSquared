@@ -20,7 +20,6 @@ package com.plotsquared.bukkit.player;
 
 import com.google.common.base.Charsets;
 import com.plotsquared.bukkit.util.BukkitUtil;
-import com.plotsquared.bukkit.util.PaperSupport;
 import com.plotsquared.core.PlotSquared;
 import com.plotsquared.core.configuration.Settings;
 import com.plotsquared.core.events.TeleportCause;
@@ -33,16 +32,11 @@ import com.plotsquared.core.plot.PlotWeather;
 import com.plotsquared.core.plot.world.PlotAreaManager;
 import com.plotsquared.core.util.EventDispatcher;
 import com.plotsquared.core.util.MathMan;
-import com.plotsquared.core.util.MinecraftVersion;
 import com.plotsquared.core.util.WorldUtil;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.extension.platform.Actor;
-import com.sk89q.worldedit.world.item.ItemType;
-import com.sk89q.worldedit.world.item.ItemTypes;
 import net.kyori.adventure.audience.Audience;
 import org.bukkit.GameMode;
-import org.bukkit.Sound;
-import org.bukkit.SoundCategory;
 import org.bukkit.WeatherType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -233,7 +227,7 @@ public class BukkitPlayer extends PlotPlayer<Player> {
                 new org.bukkit.Location(BukkitUtil.getWorld(location.getWorldName()), location.getX() + 0.5,
                         location.getY(), location.getZ() + 0.5, location.getYaw(), location.getPitch()
                 );
-        PaperSupport.teleportAsync(player, bukkitLocation, getTeleportCause(cause));
+        player.teleportAsync(bukkitLocation, getTeleportCause(cause));
     }
 
     @Override
@@ -312,29 +306,8 @@ public class BukkitPlayer extends PlotPlayer<Player> {
     }
 
     @Override
-    public void playMusic(final @NonNull Location location, final @NonNull ItemType id) {
-        if (id == ItemTypes.AIR) {
-            if (MinecraftVersion.current().isOlderOrEqualThan(MinecraftVersion.THE_WILD_UPDATE)) {
-                player.stopSound(SoundCategory.MUSIC);
-                return;
-            }
-            // 1.18 and downwards require a specific Sound to stop (even tho the packet does not??)
-            for (final Sound sound : Sound.values()) {
-                if (sound.name().startsWith("MUSIC_DISC")) {
-                    this.player.stopSound(sound, SoundCategory.MUSIC);
-                }
-            }
-            return;
-        }
-        this.player.playSound(BukkitUtil.adapt(location), Sound.valueOf(BukkitAdapter.adapt(id).name()),
-                SoundCategory.MUSIC, Float.MAX_VALUE, 1f
-        );
-    }
-
-    @SuppressWarnings("deprecation") // Needed for Spigot compatibility
-    @Override
     public void kick(final String message) {
-        this.player.kickPlayer(message);
+        this.player.kick(BukkitUtil.LEGACY_COMPONENT_SERIALIZER.deserialize(message));
     }
 
     @Override
@@ -345,13 +318,8 @@ public class BukkitPlayer extends PlotPlayer<Player> {
     }
 
     @Override
-    public boolean isBanned() {
-        return this.player.isBanned();
-    }
-
-    @Override
     public @NonNull Audience getAudience() {
-        return BukkitUtil.BUKKIT_AUDIENCES.player(this.player);
+        return this.player;
     }
 
     @Override

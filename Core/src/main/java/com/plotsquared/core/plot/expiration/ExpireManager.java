@@ -23,7 +23,6 @@ import com.plotsquared.core.PlotSquared;
 import com.plotsquared.core.configuration.caption.Caption;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
 import com.plotsquared.core.database.DBFunc;
-import com.plotsquared.core.events.PlotFlagAddEvent;
 import com.plotsquared.core.events.PlotUnlinkEvent;
 import com.plotsquared.core.events.Result;
 import com.plotsquared.core.player.MetaDataAccess;
@@ -33,9 +32,6 @@ import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotAreaType;
-import com.plotsquared.core.plot.flag.GlobalFlagContainer;
-import com.plotsquared.core.plot.flag.PlotFlag;
-import com.plotsquared.core.plot.flag.implementations.AnalysisFlag;
 import com.plotsquared.core.plot.flag.implementations.KeepFlag;
 import com.plotsquared.core.plot.flag.implementations.ServerPlotFlag;
 import com.plotsquared.core.util.EventDispatcher;
@@ -66,11 +62,9 @@ public class ExpireManager {
     private final ConcurrentHashMap<UUID, Long> account_age_cache;
     private final EventDispatcher eventDispatcher;
     private final ArrayDeque<ExpiryTask> tasks;
-    private volatile HashSet<Plot> plotsToDelete;
-    /**
-     * 0 = stopped, 1 = stopping, 2 = running
-     */
-    private int running;
+    private final java.util.Set<Plot> plotsToDelete = ConcurrentHashMap.newKeySet();
+    // Identity also invalidates queued callbacks after a stop followed by a restart.
+    private volatile Runnable activeTask;
 
     @Inject
     public ExpireManager(final @NonNull EventDispatcher eventDispatcher) {
@@ -86,7 +80,7 @@ public class ExpireManager {
 
     public void handleJoin(PlotPlayer<?> pp) {
         storeDate(pp.getUUID(), System.currentTimeMillis());
-        if (plotsToDelete != null && !plotsToDelete.isEmpty()) {
+        if (!plotsToDelete.isEmpty()) {
             for (Plot plot : pp.getPlots()) {
                 plotsToDelete.remove(plot);
             }
@@ -95,7 +89,7 @@ public class ExpireManager {
     }
 
     public void handleEntry(PlotPlayer<?> pp, Plot plot) {
-        if (plotsToDelete != null && !plotsToDelete.isEmpty() && pp
+        if (!plotsToDelete.isEmpty() && pp
                 .hasPermission("plots.admin.command.autoclear") && plotsToDelete.contains(plot)) {
             if (!isExpired(new ArrayDeque<>(tasks), plot).isEmpty()) {
                 confirmExpiry(pp);
@@ -123,7 +117,7 @@ public class ExpireManager {
     }
 
     public void updateExpired(Plot plot) {
-        if (plotsToDelete != null && !plotsToDelete.isEmpty() && plotsToDelete.contains(plot)) {
+        if (!plotsToDelete.isEmpty() && plotsToDelete.contains(plot)) {
             if (isExpired(new ArrayDeque<>(tasks), plot).isEmpty()) {
                 plotsToDelete.remove(plot);
             }
@@ -137,10 +131,10 @@ public class ExpireManager {
                 if (metaDataAccess.isPresent()) {
                     return;
                 }
-                if (plotsToDelete != null && !plotsToDelete.isEmpty() && pp.hasPermission("plots.admin.command.autoclear")) {
+                if (!plotsToDelete.isEmpty() && pp.hasPermission("plots.admin.command.autoclear")) {
                     final int num = plotsToDelete.size();
-                    while (!plotsToDelete.isEmpty()) {
-                        Iterator<Plot> iter = plotsToDelete.iterator();
+                    Iterator<Plot> iter = plotsToDelete.iterator();
+                    while (iter.hasNext()) {
                         final Plot current = iter.next();
                         if (!isExpired(new ArrayDeque<>(tasks), current).isEmpty()) {
                             metaDataAccess.set(true);
@@ -163,18 +157,17 @@ public class ExpireManager {
                             iter.remove();
                         }
                     }
-                    plotsToDelete.clear();
                 }
             }
         });
     }
 
 
-    public boolean cancelTask() {
-        if (this.running != 2) {
+    public synchronized boolean cancelTask() {
+        if (activeTask == null) {
             return false;
         }
-        this.running = 1;
+        activeTask = null;
         return true;
     }
 
@@ -183,9 +176,6 @@ public class ExpireManager {
             @Override
             public void run(Plot plot, Runnable runnable, Boolean confirm) {
                 if (confirm) {
-                    if (plotsToDelete == null) {
-                        plotsToDelete = new HashSet<>();
-                    }
                     plotsToDelete.add(plot);
                     runnable.run();
                 } else {
@@ -196,47 +186,18 @@ public class ExpireManager {
     }
 
     public Collection<ExpiryTask> isExpired(ArrayDeque<ExpiryTask> applicable, Plot plot) {
-        // Filter out invalid worlds
-        for (int i = 0; i < applicable.size(); i++) {
-            ExpiryTask et = applicable.poll();
-            if (et.applies(plot.getArea())) {
-                applicable.add(et);
+        if (plot == null || plot.getFlag(ServerPlotFlag.class)) {
+            return Collections.emptyList();
+        }
+        // Do not poll while using the shrinking queue size as an iteration bound.
+        applicable.removeIf(task -> {
+            if (!task.applies(plot.getArea())) {
+                return true;
             }
-        }
-        if (applicable.isEmpty()) {
-            return new ArrayList<>();
-        }
-
-        // Don't delete server plots
-        if (plot.getFlag(ServerPlotFlag.class)) {
-            return new ArrayList<>();
-        }
-
-        // Filter out non old plots
-        boolean shouldCheckAccountAge = false;
-        for (int i = 0; i < applicable.size(); i++) {
-            ExpiryTask et = applicable.poll();
-            if (et.applies(getAge(plot, et.shouldDeleteForUnknownOwner()))) {
-                applicable.add(et);
-                shouldCheckAccountAge |= et.getSettings().SKIP_ACCOUNT_AGE_DAYS != -1;
-            }
-        }
-        if (applicable.isEmpty()) {
-            return new ArrayList<>();
-        }
-        // Check account age
-        if (shouldCheckAccountAge) {
-            for (int i = 0; i < applicable.size(); i++) {
-                ExpiryTask et = applicable.poll();
-                long accountAge = getAge(plot, et.shouldDeleteForUnknownOwner());
-                if (et.appliesAccountAge(accountAge)) {
-                    applicable.add(et);
-                }
-            }
-            if (applicable.isEmpty()) {
-                return new ArrayList<>();
-            }
-        }
+            long age = getAge(plot, task.shouldDeleteForUnknownOwner());
+            return !task.applies(age) || (task.getSettings().SKIP_ACCOUNT_AGE_DAYS != -1
+                    && !task.appliesAccountAge(age));
+        });
 
         // Run applicable non confirming tasks
         for (int i = 0; i < applicable.size(); i++) {
@@ -283,31 +244,29 @@ public class ExpireManager {
                     return;
                 }
             }
-            failure.run();
         }
+        // Cancelled analysis also has to advance the queue without deleting the plot.
+        failure.run();
     }
 
-    public boolean runTask(final RunnableVal3<Plot, Runnable, Boolean> expiredTask) {
-        if (this.running != 0) {
+    public synchronized boolean runTask(final RunnableVal3<Plot, Runnable, Boolean> expiredTask) {
+        if (activeTask != null) {
             return false;
         }
-        this.running = 2;
-        TaskManager.runTaskAsync(new Runnable() {
+        activeTask = new Runnable() {
             private ConcurrentLinkedDeque<Plot> plots = null;
 
             @Override
             public void run() {
                 final Runnable task = this;
-                if (ExpireManager.this.running != 2) {
-                    ExpireManager.this.running = 0;
+                if (activeTask != task) {
                     return;
                 }
                 if (plots == null) {
                     plots = new ConcurrentLinkedDeque<>(PlotQuery.newQuery().allPlots().asList());
                 }
                 while (!plots.isEmpty()) {
-                    if (ExpireManager.this.running != 2) {
-                        ExpireManager.this.running = 0;
+                    if (activeTask != task) {
                         return;
                     }
                     Plot plot = plots.poll();
@@ -320,10 +279,18 @@ public class ExpireManager {
                     }
                     for (ExpiryTask expiryTask : expired) {
                         if (!expiryTask.needsAnalysis()) {
-                            expiredTask.run(newPlot, () -> TaskManager.getPlatformImplementation()
-                                            .taskLaterAsync(task, TaskTime.ticks(1L)),
-                                    expiryTask.requiresConfirmation()
-                            );
+                            TaskManager.runTask(() -> {
+                                if (activeTask != task) {
+                                    return;
+                                }
+                                Runnable next = () -> TaskManager.runTaskLaterAsync(task, TaskTime.ticks(1L));
+                                if (area.getOwnedPlotAbs(plot.getId()) != newPlot
+                                        || !isExpired(new ArrayDeque<>(tasks), newPlot).contains(expiryTask)) {
+                                    next.run();
+                                    return;
+                                }
+                                expiredTask.run(newPlot, next, expiryTask.requiresConfirmation());
+                            });
                             return;
                         }
                     }
@@ -331,7 +298,15 @@ public class ExpireManager {
                             new RunnableVal<>() {
                                 @Override
                                 public void run(final PlotAnalysis changed) {
-                                    passesComplexity(changed, expired, new RunnableVal<>() {
+                                    if (activeTask != task) {
+                                        return;
+                                    }
+                                    if (area.getOwnedPlotAbs(plot.getId()) != newPlot) {
+                                        TaskManager.runTaskLaterAsync(task, TaskTime.ticks(1L));
+                                        return;
+                                    }
+                                    var current = isExpired(new ArrayDeque<>(tasks), newPlot);
+                                    passesComplexity(changed, current, new RunnableVal<>() {
                                         @Override
                                         public void run(Boolean confirmation) {
                                             expiredTask.run(
@@ -342,22 +317,14 @@ public class ExpireManager {
                                                     confirmation
                                             );
                                         }
-                                    }, () -> {
-                                        PlotFlag<?, ?> plotFlag = GlobalFlagContainer.getInstance()
-                                                .getFlag(AnalysisFlag.class)
-                                                .createFlagInstance(changed.asList());
-                                        PlotFlagAddEvent event =
-                                                eventDispatcher.callFlagAdd(plotFlag, plot);
-                                        if (event.getEventResult() == Result.DENY) {
-                                            return;
-                                        }
-                                        newPlot.setFlag(event.getFlag());
-                                        TaskManager.runTaskLaterAsync(task, TaskTime.seconds(1L));
-                                    });
+                                    }, () -> TaskManager.runTaskLaterAsync(task, TaskTime.seconds(1L)));
                                 }
                             };
-                    final Runnable doAnalysis =
-                            () -> PlotSquared.platform().hybridUtils().analyzePlot(newPlot, handleAnalysis);
+                    final Runnable doAnalysis = () -> TaskManager.runTask(() -> {
+                        if (activeTask == task) {
+                            PlotSquared.platform().hybridUtils().analyzePlot(newPlot, handleAnalysis);
+                        }
+                    });
 
                     PlotAnalysis analysis = newPlot.getComplexity(null);
                     if (analysis != null) {
@@ -372,19 +339,13 @@ public class ExpireManager {
                     }
                     return;
                 }
-                if (plots.isEmpty()) {
-                    ExpireManager.this.running = 3;
-                    TaskManager.runTaskLater(() -> {
-                        if (ExpireManager.this.running == 3) {
-                            ExpireManager.this.running = 2;
-                            runTask(expiredTask);
-                        }
-                    }, TaskTime.ticks(86400000L));
-                } else {
-                    TaskManager.runTaskLaterAsync(task, TaskTime.seconds(10L));
+                plots = null;
+                if (activeTask == task) {
+                    TaskManager.runTaskLaterAsync(task, TaskTime.seconds(86_400L));
                 }
             }
-        });
+        };
+        TaskManager.runTaskAsync(activeTask);
         return true;
     }
 
@@ -402,7 +363,7 @@ public class ExpireManager {
     }
 
     public HashSet<Plot> getPendingExpired() {
-        return plotsToDelete == null ? new HashSet<>() : plotsToDelete;
+        return new HashSet<>(plotsToDelete);
     }
 
     public void deleteWithMessage(Plot plot, Runnable whenDone) {
@@ -411,12 +372,14 @@ public class ExpireManager {
                     .callUnlink(plot.getArea(), plot, true, false,
                             PlotUnlinkEvent.REASON.EXPIRE_DELETE
                     );
-            if (event.getEventResult() != Result.DENY && plot.getPlotModificationManager().unlinkPlot(
+            if (event.getEventResult() == Result.DENY || !plot.getPlotModificationManager().unlinkPlot(
                     event.isCreateRoad(),
                     event.isCreateSign()
             )) {
-                this.eventDispatcher.callPostUnlink(plot, PlotUnlinkEvent.REASON.EXPIRE_DELETE);
+                whenDone.run();
+                return;
             }
+            this.eventDispatcher.callPostUnlink(plot, PlotUnlinkEvent.REASON.EXPIRE_DELETE);
         }
         for (UUID helper : plot.getTrusted()) {
             PlotPlayer<?> player = PlotSquared.platform().playerManager().getPlayerIfExists(helper);

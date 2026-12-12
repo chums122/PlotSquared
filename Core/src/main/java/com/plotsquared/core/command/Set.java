@@ -55,7 +55,6 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 
 @CommandDeclaration(command = "set",
-        aliases = {"s"},
         usage = "/plot set <biome | alias | home | flag> <value...>",
         permission = "plots.set",
         category = CommandCategory.APPEARANCE,

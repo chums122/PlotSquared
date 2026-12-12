@@ -30,7 +30,6 @@ import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.util.BlockUtil;
 import com.plotsquared.core.util.MathMan;
-import com.plotsquared.core.util.MinecraftVersion;
 import com.plotsquared.core.util.PlayerManager;
 import com.plotsquared.core.util.StringComparison;
 import com.plotsquared.core.util.WorldUtil;
@@ -43,7 +42,6 @@ import com.sk89q.worldedit.world.block.BlockCategories;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
-import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -57,7 +55,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Sign;
 import org.bukkit.block.data.type.WallSign;
-import org.bukkit.entity.Allay;
+import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Ambient;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.AreaEffectCloud;
@@ -106,7 +104,6 @@ import java.util.stream.Stream;
 @Singleton
 public class BukkitUtil extends WorldUtil {
 
-    public static final BukkitAudiences BUKKIT_AUDIENCES = BukkitAudiences.create(BukkitPlatform.getPlugin(BukkitPlatform.class));
     public static final LegacyComponentSerializer LEGACY_COMPONENT_SERIALIZER = LegacyComponentSerializer.legacySection();
     public static final MiniMessage MINI_MESSAGE = MiniMessage.builder().build();
     private static final Logger LOGGER = LogManager.getLogger("PlotSquared/" + BukkitUtil.class.getSimpleName());
@@ -191,12 +188,12 @@ public class BukkitUtil extends WorldUtil {
             final int z,
             final @NonNull Consumer<Chunk> chunkConsumer
     ) {
-        PaperSupport.getChunkAtAsync(Objects.requireNonNull(getWorld(world)), x >> 4, z >> 4, true)
+        Objects.requireNonNull(getWorld(world)).getChunkAtAsync(x >> 4, z >> 4, true)
                 .thenAccept(chunk -> ensureMainThread(chunkConsumer, chunk));
     }
 
     private static void ensureLoaded(final @NonNull Location location, final @NonNull Consumer<Chunk> chunkConsumer) {
-        PaperSupport.getChunkAtAsync(adapt(location)).thenAccept(chunk -> ensureMainThread(chunkConsumer, chunk));
+        ensureLoaded(location.getWorldName(), location.getX(), location.getZ(), chunkConsumer);
     }
 
     private static <T> void ensureMainThread(final @NonNull Consumer<T> consumer, final @NonNull T value) {
@@ -335,7 +332,6 @@ public class BukkitUtil extends WorldUtil {
     }
 
     @Override
-    @SuppressWarnings("deprecation")
     public void setSign(
             final @NonNull Location location, final @NonNull Caption[] lines,
             final @NonNull TagResolver... replacements
@@ -345,7 +341,7 @@ public class BukkitUtil extends WorldUtil {
             final World world = getWorld(location.getWorldName());
             final Block block = world.getBlockAt(location.getX(), location.getY(), location.getZ());
             final Material type = block.getType();
-            if (type != Material.LEGACY_SIGN && type != Material.LEGACY_WALL_SIGN) {
+            if (!org.bukkit.Tag.SIGNS.isTagged(type)) {
                 BlockFace facing = BlockFace.NORTH;
                 if (!world.getBlockAt(location.getX(), location.getY(), location.getZ() + 1).getType().isSolid()) {
                     if (world.getBlockAt(location.getX() - 1, location.getY(), location.getZ()).getType().isSolid()) {
@@ -356,11 +352,7 @@ public class BukkitUtil extends WorldUtil {
                         facing = BlockFace.SOUTH;
                     }
                 }
-                if (MinecraftVersion.current().isOlderOrEqualThan(13)) {
-                    block.setType(Material.valueOf(area.legacySignMaterial()), false);
-                } else {
-                    block.setType(Material.valueOf(area.signMaterial()), false);
-                }
+                block.setType(Material.valueOf(area.signMaterial()), false);
                 if (!(block.getBlockData() instanceof WallSign sign)) {
                     throw new RuntimeException("Something went wrong generating a sign");
                 }
@@ -370,9 +362,7 @@ public class BukkitUtil extends WorldUtil {
             final org.bukkit.block.BlockState blockstate = block.getState();
             if (blockstate instanceof final Sign sign) {
                 for (int i = 0; i < lines.length; i++) {
-                    sign.setLine(i, LEGACY_COMPONENT_SERIALIZER.serialize(
-                            MINI_MESSAGE.deserialize(lines[i].getComponent(LocaleHolder.console()), replacements)
-                    ));
+                    sign.getSide(Side.FRONT).line(i, MINI_MESSAGE.deserialize(lines[i].getComponent(LocaleHolder.console()), replacements));
                 }
                 sign.update(true, false);
             }
@@ -443,9 +433,6 @@ public class BukkitUtil extends WorldUtil {
                 allowedInterfaces.add(Animals.class);
                 allowedInterfaces.add(WaterMob.class);
                 allowedInterfaces.add(Ambient.class);
-                if (MinecraftVersion.current().isOlderOrEqualThan(MinecraftVersion.THE_WILD_UPDATE)) {
-                    allowedInterfaces.add(Allay.class);
-                }
             }
             case "tameable" -> allowedInterfaces.add(Tameable.class);
             case "vehicle" -> allowedInterfaces.add(Vehicle.class);
@@ -475,9 +462,7 @@ public class BukkitUtil extends WorldUtil {
             }
             case "player" -> allowedInterfaces.add(Player.class);
             case "interaction" -> {
-                if (MinecraftVersion.current().isNewerOrEqualThan(19, 4)) {
-                    allowedInterfaces.add(Interaction.class);
-                }
+                allowedInterfaces.add(Interaction.class);
             }
             default -> LOGGER.error("Unknown entity category requested: {}", category);
         }

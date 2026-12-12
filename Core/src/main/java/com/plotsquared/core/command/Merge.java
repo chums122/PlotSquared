@@ -29,10 +29,7 @@ import com.plotsquared.core.location.Location;
 import com.plotsquared.core.permissions.Permission;
 import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
-import com.plotsquared.core.plot.PlotArea;
-import com.plotsquared.core.util.EconHandler;
 import com.plotsquared.core.util.EventDispatcher;
-import com.plotsquared.core.util.PlotExpression;
 import com.plotsquared.core.util.StringMan;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.Tag;
@@ -43,7 +40,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 @CommandDeclaration(command = "merge",
-        aliases = "m",
         permission = "plots.merge",
         usage = "/plot merge <all | n | e | s | w> [removeroads]",
         category = CommandCategory.SETTINGS,
@@ -55,15 +51,10 @@ public class Merge extends SubCommand {
     public static final String[] aliases = new String[]{"n", "e", "s", "w"};
 
     private final EventDispatcher eventDispatcher;
-    private final EconHandler econHandler;
 
     @Inject
-    public Merge(
-            final @NonNull EventDispatcher eventDispatcher,
-            final @NonNull EconHandler econHandler
-    ) {
+    public Merge(final @NonNull EventDispatcher eventDispatcher) {
         this.eventDispatcher = eventDispatcher;
-        this.econHandler = econHandler;
     }
 
     public static String direction(float yaw) {
@@ -151,9 +142,6 @@ public class Merge extends SubCommand {
             );
             return false;
         }
-        final PlotArea plotArea = plot.getArea();
-        PlotExpression priceExr = plotArea.getPrices().getOrDefault("merge", null);
-        final double price = priceExr == null ? 0d : priceExr.evaluate(size);
 
         UUID uuid = player.getUUID();
 
@@ -165,15 +153,6 @@ public class Merge extends SubCommand {
                 } else {
                     uuid = plot.getOwnerAbs();
                 }
-            }
-
-            if (this.econHandler.isEnabled(plotArea) && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON) && price > 0d && this.econHandler.getMoney(
-                    player) < price) {
-                player.sendMessage(
-                        TranslatableCaption.of("economy.cannot_afford_merge"),
-                        TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(price))))
-                );
-                return false;
             }
         }
 
@@ -193,15 +172,6 @@ public class Merge extends SubCommand {
                 return true;
             }
             if (plot.getPlotModificationManager().autoMerge(Direction.ALL, maxSize, uuid, player, terrain)) {
-                this.econHandler.withdrawMoney(player, price);
-                player.sendMessage(
-                        TranslatableCaption.of("economy.removed_balance"),
-                        TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(price)))),
-                        TagResolver.resolver(
-                                "balance",
-                                Tag.inserting(Component.text(this.econHandler.format(this.econHandler.getMoney(player))))
-                        )
-                );
                 player.sendMessage(TranslatableCaption.of("merge.success_merge"));
                 eventDispatcher.callPostMerge(player, plot);
                 return true;
@@ -223,13 +193,6 @@ public class Merge extends SubCommand {
             return true;
         }
         if (plot.getPlotModificationManager().autoMerge(direction, maxSize - size, uuid, player, terrain)) {
-            if (this.econHandler.isEnabled(plotArea) && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON) && price > 0d) {
-                this.econHandler.withdrawMoney(player, price);
-                player.sendMessage(
-                        TranslatableCaption.of("economy.removed_balance"),
-                        TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(price))))
-                );
-            }
             player.sendMessage(TranslatableCaption.of("merge.success_merge"));
             eventDispatcher.callPostMerge(player, plot);
             return true;
@@ -264,23 +227,6 @@ public class Merge extends SubCommand {
                         if (plotPlayer == null) {
                             accepter.sendMessage(TranslatableCaption.of("merge.merge_not_valid"));
                             return false;
-                        }
-                        if (this.econHandler.isEnabled(plotArea) && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON) && price > 0d) {
-                            if (this.econHandler.getMoney(player) < price) {
-                                player.sendMessage(
-                                        TranslatableCaption.of("economy.cannot_afford_merge"),
-                                        TagResolver.resolver(
-                                                "money",
-                                                Tag.inserting(Component.text(this.econHandler.format(price)))
-                                        )
-                                );
-                                return false;
-                            }
-                            this.econHandler.withdrawMoney(player, price);
-                            player.sendMessage(
-                                    TranslatableCaption.of("economy.removed_balance"),
-                                    TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(price))))
-                            );
                         }
                         player.sendMessage(TranslatableCaption.of("merge.success_merge"));
                         eventDispatcher.callPostMerge(player, plot);
@@ -320,20 +266,6 @@ public class Merge extends SubCommand {
                         player,
                         terrain
                 )) {
-                    if (this.econHandler.isEnabled(plotArea) && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON) && price > 0d) {
-                        if (!force && this.econHandler.getMoney(player) < price) {
-                            player.sendMessage(
-                                    TranslatableCaption.of("economy.cannot_afford_merge"),
-                                    TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(price))))
-                            );
-                            return false;
-                        }
-                        this.econHandler.withdrawMoney(player, price);
-                        player.sendMessage(
-                                TranslatableCaption.of("economy.removed_balance"),
-                                TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(price))))
-                        );
-                    }
                     player.sendMessage(TranslatableCaption.of("merge.success_merge"));
                     eventDispatcher.callPostMerge(player, plot);
                     return true;

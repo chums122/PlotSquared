@@ -22,7 +22,6 @@ import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotCluster;
 import com.plotsquared.core.plot.PlotId;
-import com.plotsquared.core.plot.comment.PlotComment;
 import com.plotsquared.core.plot.flag.PlotFlag;
 import com.plotsquared.core.util.task.RunnableVal;
 
@@ -159,9 +158,18 @@ public class DBFunc {
             final Runnable failure
     ) {
         if (dbManager == null) {
+            if (failure != null) failure.run();
             return;
         }
         DBFunc.dbManager.createPlotSafe(plot, success, failure);
+    }
+
+    public static void createPlotsSafe(List<Plot> plots, int grantCost, Runnable success, Runnable failure) {
+        if (dbManager == null || plots.isEmpty()) {
+            failure.run();
+            return;
+        }
+        dbManager.createPlotsSafe(plots, grantCost, success, failure);
     }
 
     /**
@@ -247,18 +255,6 @@ public class DBFunc {
             return;
         }
         DBFunc.dbManager.deleteDenied(plot);
-    }
-
-    /**
-     * Delete the comments in a plot.
-     *
-     * @param plot
-     */
-    public static void deleteComments(Plot plot) {
-        if (plot.temp == -1 || dbManager == null) {
-            return;
-        }
-        DBFunc.dbManager.deleteComments(plot);
     }
 
     /**
@@ -375,48 +371,6 @@ public class DBFunc {
             return;
         }
         DBFunc.dbManager.setPosition(plot, position);
-    }
-
-    /**
-     * @param plot
-     * @param comment
-     */
-    public static void removeComment(Plot plot, PlotComment comment) {
-        if (plot.temp == -1 || dbManager == null) {
-            return;
-        }
-        DBFunc.dbManager.removeComment(plot, comment);
-    }
-
-    public static void clearInbox(Plot plot, String inbox) {
-        if (plot != null && plot.temp == -1 || dbManager == null) {
-            return;
-        }
-        DBFunc.dbManager.clearInbox(plot, inbox);
-    }
-
-    /**
-     * @param plot
-     * @param comment
-     */
-    public static void setComment(Plot plot, PlotComment comment) {
-        if (plot != null && plot.temp == -1 || dbManager == null) {
-            return;
-        }
-        DBFunc.dbManager.setComment(plot, comment);
-    }
-
-    /**
-     * @param plot
-     */
-    public static void getComments(
-            Plot plot, String inbox,
-            RunnableVal<List<PlotComment>> whenDone
-    ) {
-        if (plot != null && plot.temp == -1 || dbManager == null) {
-            return;
-        }
-        DBFunc.dbManager.getComments(plot, inbox, whenDone);
     }
 
     /**

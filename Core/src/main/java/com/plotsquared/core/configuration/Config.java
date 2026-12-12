@@ -25,7 +25,10 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -79,7 +82,7 @@ public class Config {
         if (!file.exists()) {
             return false;
         }
-        YamlConfiguration yml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yml = YamlConfiguration.loadRequired(file);
         for (String key : yml.getKeys(true)) {
             Object value = yml.get(key);
             if (value instanceof MemorySection) {
@@ -96,18 +99,25 @@ public class Config {
      * @param file file
      * @param root configuration file class
      */
-    public static void save(File file, Class<? extends Config> root) {
+    public static synchronized void save(File file, Class<? extends Config> root) {
+        // A failed calibration or reload must never truncate the active settings.
+        var target = file.toPath().toAbsolutePath();
         try {
-            if (!file.exists()) {
-                file.getParentFile().mkdirs();
-                file.createNewFile();
+            Files.createDirectories(target.getParent());
+            var staging = Files.createTempFile(target.getParent(), "settings-", ".tmp");
+            try {
+                try (PrintWriter writer = new PrintWriter(Files.newBufferedWriter(staging))) {
+                    save(writer, root, root.getDeclaredConstructor().newInstance(), 0);
+                    if (writer.checkError()) {
+                        throw new IOException("Incomplete configuration write");
+                    }
+                }
+                Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(staging);
             }
-            try (PrintWriter writer = new PrintWriter(file)) {
-                Object instance = root.getDeclaredConstructor().newInstance();
-                save(writer, root, instance, 0);
-            }
-        } catch (Throwable e) {
-            e.printStackTrace();
+        } catch (IOException | ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to save " + file, e);
         }
     }
 
@@ -147,7 +157,8 @@ public class Config {
             if (stringValue.isEmpty()) {
                 return "''";
             }
-            return "\"" + stringValue + "\"";
+            return "\"" + stringValue.replace("\\", "\\\\").replace("\"", "\\\"")
+                    .replace("\n", "\\n").replace("\r", "\\r") + "\"";
         }
         return value != null ? value.toString() : "null";
     }
@@ -220,11 +231,19 @@ public class Config {
                         save(writer, current, entry.getValue(), indent + 4);
                     }
                 } else {
-                    save(writer, current, current.getDeclaredConstructor().newInstance(), indent + 2);
+                    // Nested @Create fields hold per-task values, including calibration weights.
+                    Object child = null;
+                    for (Field field : clazz.getFields()) {
+                        if (field.isAnnotationPresent(Create.class) && field.getType() == current) {
+                            child = field.get(instance);
+                            break;
+                        }
+                    }
+                    save(writer, current, child != null ? child : current.getDeclaredConstructor().newInstance(), indent + 2);
                 }
             }
-        } catch (Throwable e) {
-            e.printStackTrace();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to serialize " + clazz.getName(), e);
         }
     }
 

@@ -67,6 +67,7 @@ public class DebugRoadRegen extends SubCommand {
 
         PlotArea area = player.getPlotAreaAbs();
         check(area, TranslatableCaption.of("errors.not_in_plot_world"));
+        check(plot, TranslatableCaption.of("errors.not_in_plot"));
         if (plot.getVolume() > Integer.MAX_VALUE) {
             player.sendMessage(TranslatableCaption.of("schematics.schematic_too_large"));
             return false;
@@ -175,7 +176,7 @@ public class DebugRoadRegen extends SubCommand {
     @Override
     public Collection<Command> tab(final PlotPlayer<?> player, String[] args, boolean space) {
         return Stream.of("plot", "region")
-                .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ENGLISH)))
+                .filter(value -> args.length == 0 || value.startsWith(args[0].toLowerCase(Locale.ENGLISH)))
                 .map(value -> new Command(null, false, value, "plots.debugroadregen", RequiredType.NONE, null) {
                 }).collect(Collectors.toList());
     }

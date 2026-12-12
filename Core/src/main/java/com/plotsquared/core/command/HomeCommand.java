@@ -47,7 +47,6 @@ import java.util.concurrent.CompletableFuture;
 @CommandDeclaration(command = "home",
         permission = "plots.home",
         usage = "/plot home [<page> | <alias> | <area;x;y> | <area> <x;y> | <area> <page>]",
-        aliases = {"h"},
         requiredType = RequiredType.PLAYER,
         category = CommandCategory.TELEPORT)
 public class HomeCommand extends Command {

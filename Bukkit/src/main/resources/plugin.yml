@@ -1,19 +1,17 @@
 name: PlotSquared
 main: com.plotsquared.bukkit.BukkitPlatform
-api-version: "1.13"
-version: "${version}"
+api-version: "26.3"
+version: "${project.version}"
 load: STARTUP
 description: "Easy, yet powerful Plot World generation and management."
 authors: [ Citymonstret, Empire92, MattBDev, dordsor21, NotMyFault, SirYwell ]
-website: https://www.spigotmc.org/resources/77506/
-softdepend: [ Vault, PlaceholderAPI, Essentials, LuckPerms, BungeePerms, MVdWPlaceholderAPI ]
-loadbefore: [ MultiWorld, Multiverse-Core ]
+softdepend: [ PlaceholderAPI, LuckPerms ]
 depend: [ WorldEdit ]
 database: false
 commands:
   plots:
     description: Plot command.
-    aliases: [ p,plot,ps,plotsquared,p2,2,plotme ]
+    aliases: [ plot ]
     permission: plots.use
     permission-message: "You are lacking the permission node 'plots.use'"
 permissions:
@@ -24,8 +22,6 @@ permissions:
   plots.projectile.other:
     default: op
   plots.toggle.titles:
-    default: op
-  plots.toggle.chat:
     default: op
   plots.toggle.time:
     default: op
@@ -91,8 +87,6 @@ permissions:
     default: op
   plots.deny.everyone:
     default: op
-  plots.download.world:
-    default: op
   plots.set.flag.other:
     default: op
   plots.set:
@@ -125,8 +119,6 @@ permissions:
     default: op
   plots.flag.list:
     default: op
-  plots.list.forsale:
-    default: op
   plots.list.mine:
     default: op
   plots.list.shared:
@@ -150,8 +142,6 @@ permissions:
   plots.list.fuzzy:
     default: op
   plots.list.area:
-    default: op
-  plots.comment:
     default: op
   plots.schematic.paste:
     default: op
@@ -189,8 +179,6 @@ permissions:
     default: op
   plots.template:
     default: op
-  plots.components:
-    default: op
 
   plots.admin:
     default: false
@@ -199,9 +187,7 @@ permissions:
       plots.admin.command.delete: true
       plots.admin.command.deny: true
       plots.admin.command.done: true
-      plots.admin.command.download: true
       plots.admin.command.kick: true
-      plots.admin.command.load: true
       plots.admin.command.merge: true
       plots.admin.command.setowner: true
       plots.admin.command.remove: true
@@ -211,20 +197,16 @@ permissions:
       plots.admin.command.unlink: true
       plots.admin.alias.set: true
       plots.admin.alias.remove: true
-      plots.admin.chat.bypass: true
       plots.admin.backup.other: true
       plots.admin.unsafe: true
       plots.admin.debug.other: true
       plots.admin.area.sudo: true
       plots.admin.interact.blockedcommands: true
-      plots.admin.update.notify: true
       plots.admin.exit.denied: true
       plots.admin.entry.denied: true
       plots.admin.visit.untrusted: true
       plots.admin.entry.forcefield: true
-      plots.admin.command.chatspy: true
       plots.admin.caps.other: true
-      plots.admin.music.other: true
       plots.admin.destroy.unowned: true
       plots.admin.destroy.groundlevel: true
       plots.admin.destroy.other: true
@@ -245,7 +227,6 @@ permissions:
       plots.admin.flight: true
       plots.admin.command.blocked-cmds.shared: true
       plots.admin.command.blocked-cmds.road: true
-      plots.admin.components.other: true
       plots.admin.vehicle.break.unowned: true
       plots.admin.pve.unowned: true
       plots.admin.border.bypass: true
@@ -300,8 +281,6 @@ permissions:
       plots.set.flag.time: true
       plots.set.flag.weather: true
       plots.set.flag.weather.*: true
-      plots.set.flag.music: true
-      plots.set.flag.music.*: true
       plots.set.flag.disable-physics: true
       plots.set.flag.disable-physics.*: true
       plots.set.flag.pve: true
@@ -344,23 +323,9 @@ permissions:
       plots.set.flag.use.*: true
       plots.set.flag.forcefield: true
       plots.set.flag.forcefield.*: true
-      plots.set.flag.price: true
       plots.set.flag.no-worldedit: true
       plots.set.flag.no-worldedit.*: true
       plots.set.flag.titleflag.*: true
-  plots.permpack.basicinbox:
-    default: false
-    children:
-      plots.inbox.read.public: true
-      plots.inbox.modify.public: true
-      plots.inbox.write.public: true
-      plots.inbox.read.report: true
-      plots.inbox.write.report: true
-      plots.inbox.read.owner: true
-      plots.inbox.modify.owner: true
-      plots.inbox.write.owner: true
-      plots.comment: true
-      plots.inbox: true
   plots.permpack.basic:
     default: false
     children:
@@ -371,13 +336,11 @@ permissions:
       plots.home: true
       plots.clear: true
       plots.delete: true
-      plots.music: true
       plots.list: true
       plots.list.mine: true
       plots.list.shared: true
       plots.list.world: true
       plots.list.all: true
-      plots.list.forsale: true
       plots.list.unowned: true
       plots.set: true
       plots.visit: true
@@ -389,12 +352,9 @@ permissions:
       plots.flag.list: true
       plots.flag.info: true
       plots.flag: true
-      plots.buy: true
-      plots.chat: true
       plots.confirm: true
       plots.toggle: true
       plots.toggle.titles: true
-      plots.toggle.chat: true
       plots.toggle.time: true
       plots.set.biome: true
       plots.set.home: true
@@ -415,7 +375,6 @@ permissions:
       plots.untrust: true
       plots.undeny: true
       plots.kick: true
-      plots.download: true
       plots.save: true
       plots.done: true
       plots.continue: true

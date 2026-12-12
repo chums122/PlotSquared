@@ -22,7 +22,6 @@ import cloud.commandframework.services.ServicePipeline;
 import com.google.inject.Injector;
 import com.google.inject.Key;
 import com.google.inject.TypeLiteral;
-import com.intellectualsites.annotations.DoNotUse;
 import com.plotsquared.core.backup.BackupManager;
 import com.plotsquared.core.configuration.caption.LocaleHolder;
 import com.plotsquared.core.generator.GeneratorWrapper;
@@ -36,7 +35,6 @@ import com.plotsquared.core.plot.expiration.ExpireManager;
 import com.plotsquared.core.plot.world.PlotAreaManager;
 import com.plotsquared.core.queue.GlobalBlockQueue;
 import com.plotsquared.core.util.ChunkManager;
-import com.plotsquared.core.util.EconHandler;
 import com.plotsquared.core.util.MinecraftVersion;
 import com.plotsquared.core.util.PlatformWorldManager;
 import com.plotsquared.core.util.PlayerManager;
@@ -64,15 +62,6 @@ public interface PlotPlatform<P> extends LocaleHolder {
      * @return the PlotSquared directory
      */
     @NonNull File getDirectory();
-
-    /**
-     * Gets the folder where all world data is stored.
-     * For legacy versions this is the server root, for 26.1+ this is the universe folder (by default {@code ./world})
-     *
-     * @return the world folder
-     */
-    @NonNull
-    File worldContainer();
 
     /**
      * Completely shuts down the plugin.
@@ -139,18 +128,6 @@ public interface PlotPlatform<P> extends LocaleHolder {
      * @since 7.5.3
      */
     @NonNull String serverBrand();
-
-    /**
-     * Gets the native server code package prefix.
-     *
-     * @return The package prefix
-     */
-    @NonNull String serverNativePackage();
-
-    /**
-     * Start Metrics.
-     */
-    void startMetrics();
 
     /**
      * If a world is already loaded, set the generator (use NMS if required).
@@ -279,15 +256,6 @@ public interface PlotPlatform<P> extends LocaleHolder {
     }
 
     /**
-     * Get the {@link EconHandler} implementation for the platform
-     *
-     * @return Econ handler
-     */
-    default @NonNull EconHandler econHandler() {
-        return injector().getInstance(EconHandler.class);
-    }
-
-    /**
      * Get the {@link RegionManager} implementation for the platform
      *
      * @return Region manager
@@ -329,23 +297,6 @@ public interface PlotPlatform<P> extends LocaleHolder {
      * @return Console audience
      */
     @NonNull Audience consoleAudience();
-
-    /**
-     * Get a formatted string containing all plugins on the server together
-     * with plugin metadata. Mainly for use in debug pastes
-     *
-     * @return Formatted string
-     */
-    @NonNull String pluginsFormatted();
-
-    /**
-     * Get the kind of WorldEdit implementation
-     *
-     * @return worldedit implementations
-     * @since 6.3.0
-     */
-    @DoNotUse
-    @NonNull String worldEditImplementations();
 
     /**
      * Load the caption maps

@@ -32,6 +32,7 @@ import net.kyori.adventure.text.minimessage.ParsingException;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -53,11 +54,10 @@ public class CaptionUtility {
     private static final ComponentTransform CLICK_STRIP_TRANSFORM = nested(
             stripClicks(
                     Settings.Chat.CLICK_EVENT_ACTIONS_TO_REMOVE.stream()
-                            .map(ClickEvent.Action::valueOf)
-                            .toArray(ClickEvent.Action[]::new)
+                            .map(name -> ClickEvent.Action.NAMES.valueOrThrow(name.toLowerCase(Locale.ROOT)))
+                            .toArray(ClickEvent.Action<?>[]::new)
             )
     );
-
 
     /**
      * Format a chat message but keep the formatting keys

@@ -37,12 +37,8 @@ import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.world.PlotAreaManager;
 import com.plotsquared.core.services.plots.AutoQuery;
 import com.plotsquared.core.services.plots.AutoService;
-import com.plotsquared.core.util.EconHandler;
 import com.plotsquared.core.util.EventDispatcher;
-import com.plotsquared.core.util.PlotExpression;
 import com.plotsquared.core.util.task.AutoClaimFinishTask;
-import com.plotsquared.core.util.task.RunnableVal;
-import com.plotsquared.core.util.task.TaskManager;
 import io.leangen.geantyref.TypeToken;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.Tag;
@@ -51,7 +47,6 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -59,25 +54,21 @@ import java.util.stream.Collectors;
         permission = "plots.auto",
         category = CommandCategory.CLAIMING,
         requiredType = RequiredType.NONE,
-        aliases = "a",
         usage = "/plot auto [length, width]")
 public class Auto extends SubCommand {
 
     private final PlotAreaManager plotAreaManager;
     private final EventDispatcher eventDispatcher;
-    private final EconHandler econHandler;
     private final ServicePipeline servicePipeline;
 
     @Inject
     public Auto(
             final @NonNull PlotAreaManager plotAreaManager,
             final @NonNull EventDispatcher eventDispatcher,
-            final @NonNull EconHandler econHandler,
             final @NonNull ServicePipeline servicePipeline
     ) {
         this.plotAreaManager = plotAreaManager;
         this.eventDispatcher = eventDispatcher;
-        this.econHandler = econHandler;
         this.servicePipeline = servicePipeline;
         this.servicePipeline.registerServiceType(TypeToken.get(AutoService.class), new AutoService.DefaultAutoService());
         final AutoService.MultiPlotService multiPlotService = new AutoService.MultiPlotService();
@@ -94,58 +85,24 @@ public class Auto extends SubCommand {
             PlotPlayer<?> player, PlotArea plotarea,
             @Nullable Integer allowedPlots, int sizeX, int sizeZ
     ) {
-        if (allowedPlots == null) {
-            allowedPlots = player.getAllowedPlots();
+        return sizeX > 0 && sizeZ > 0 && (long) sizeX * sizeZ <= Integer.MAX_VALUE
+                && requiredGrants(player, plotarea, allowedPlots == null ? player.getAllowedPlots() : allowedPlots,
+                sizeX * sizeZ) >= 0;
+    }
+
+    private static int requiredGrants(PlotPlayer<?> player, PlotArea area, int limit, int requested) {
+        int count = Settings.Limit.GLOBAL ? player.getPlotCount() : player.getPlotCount(area.getWorldName());
+        if (limit - count >= requested) return 0;
+        try (var grants = player.accessPersistentMetaData(PlayerMetaDataKeys.PERSISTENT_GRANTED_PLOTS)) {
+            int available = Math.max(0, grants.get().orElse(0));
+            int remaining = remainingGrants(available, limit - count, requested);
+            if (remaining >= 0) return available - remaining;
         }
-        int currentPlots;
-        if (Settings.Limit.GLOBAL) {
-            currentPlots = player.getPlotCount();
-        } else {
-            currentPlots = player.getPlotCount(plotarea.getWorldName());
-        }
-        int diff = allowedPlots - currentPlots;
-        if (diff - sizeX * sizeZ < 0) {
-            try (final MetaDataAccess<Integer> metaDataAccess = player.accessPersistentMetaData(
-                    PlayerMetaDataKeys.PERSISTENT_GRANTED_PLOTS)) {
-                if (metaDataAccess.isPresent()) {
-                    int grantedPlots = metaDataAccess.get().orElse(0);
-                    if (diff < 0 && grantedPlots < sizeX * sizeZ) {
-                        player.sendMessage(
-                                TranslatableCaption.of("permission.cant_claim_more_plots"),
-                                TagResolver.resolver("amount", Tag.inserting(Component.text(diff + grantedPlots)))
-                        );
-                        return false;
-                    } else if (diff >= 0 && grantedPlots + diff < sizeX * sizeZ) {
-                        player.sendMessage(
-                                TranslatableCaption.of("permission.cant_claim_more_plots"),
-                                TagResolver.resolver("amount", Tag.inserting(Component.text(diff + grantedPlots)))
-                        );
-                        return false;
-                    } else {
-                        int left = remainingGrants(grantedPlots, diff, sizeX * sizeZ);
-                        if (left == 0) {
-                            metaDataAccess.remove();
-                        } else {
-                            metaDataAccess.set(left);
-                        }
-                        player.sendMessage(
-                                TranslatableCaption.of("economy.removed_granted_plot"),
-                                TagResolver.builder()
-                                        .tag("used_grants", Tag.inserting(Component.text(grantedPlots - left)))
-                                        .tag("remaining_grants", Tag.inserting(Component.text(left)))
-                                        .build()
-                        );
-                    }
-                } else {
-                    player.sendMessage(
-                            TranslatableCaption.of("permission.cant_claim_more_plots"),
-                            TagResolver.resolver("amount", Tag.inserting(Component.text(player.getAllowedPlots())))
-                    );
-                    return false;
-                }
-            }
-        }
-        return true;
+        player.sendMessage(
+                TranslatableCaption.of("permission.cant_claim_more_plots"),
+                TagResolver.resolver("amount", Tag.inserting(Component.text(limit)))
+        );
+        return -1;
     }
 
     /**
@@ -160,39 +117,82 @@ public class Auto extends SubCommand {
      * @return the grants left after the claim
      */
     static int remainingGrants(final int grantedPlots, final int freeSlots, final int requested) {
-        return grantedPlots - (requested - Math.max(freeSlots, 0));
+        return grantedPlots - Math.max(0, requested - Math.max(freeSlots, 0));
     }
 
-    private void claimSingle(
-            final @NonNull PlotPlayer<?> player, final @NonNull Plot plot,
-            final @NonNull PlotArea plotArea, final @Nullable String schematic
-    ) {
-        try (final MetaDataAccess<Boolean> metaDataAccess =
-                     player.accessTemporaryMetaData(PlayerMetaDataKeys.TEMPORARY_AUTO)) {
-            metaDataAccess.set(true);
-        }
-        plot.setOwnerAbs(player.getUUID());
-
-        final RunnableVal<Plot> runnableVal = new RunnableVal<>() {
-            {
-                this.value = plot;
+    static boolean canUseSchematic(PlotPlayer<?> player, PlotArea area, @Nullable String schematic, boolean force) {
+        if (schematic != null && !schematic.isEmpty()) {
+            if (!area.hasSchematic(schematic)) {
+                player.sendMessage(
+                        TranslatableCaption.of("schematics.schematic_invalid_named"),
+                        TagResolver.builder()
+                                .tag("schemname", Tag.inserting(Component.text(schematic)))
+                                .tag("reason", Tag.inserting(Component.text("non-existent")))
+                                .build()
+                );
+                return false;
             }
+            if (!force && (!area.isSchematicClaimSpecify() ||
+                    (!player.hasPermission(Permission.PERMISSION_CLAIM_SCHEMATIC.format(schematic))
+                            && !player.hasPermission("plots.admin.command.schematic")))) {
+                player.sendMessage(
+                        TranslatableCaption.of("permission.no_schematic_permission"),
+                        TagResolver.resolver("value", Tag.inserting(Component.text(schematic)))
+                );
+                return false;
+            }
+        }
+        return true;
+    }
 
-            @Override
-            public void run(final Plot plot) {
-                try {
-                    TaskManager.getPlatformImplementation().sync(
-                            new AutoClaimFinishTask(player, plot, plotArea, schematic,
-                                    PlotSquared.get().getEventDispatcher()
-                            ));
-                } catch (final Exception e) {
-                    e.printStackTrace();
-                }
+    // Serialize both commands per player. Grants are charged only after the entire batch commits.
+    static boolean submitClaims(PlotPlayer<?> player, PlotArea area, List<Plot> plots, boolean force, Runnable success) {
+        if (plots.stream().anyMatch(plot -> plot.getArea() != area || !plot.canClaim(player))) {
+            player.sendMessage(TranslatableCaption.of("working.plot_is_claimed"));
+            return false;
+        }
+        int cost = force ? 0 : requiredGrants(player, area, player.getAllowedPlots(), plots.size());
+        if (cost < 0) return false;
+        try (var pending = player.accessTemporaryMetaData(PlayerMetaDataKeys.TEMPORARY_AUTO)) {
+            if (pending.get().orElse(false)) return false;
+            pending.set(true);
+        }
+        Runnable release = () -> {
+            try (var pending = player.accessTemporaryMetaData(PlayerMetaDataKeys.TEMPORARY_AUTO)) {
+                pending.remove();
             }
         };
+        Runnable failure = () -> {
+            plots.forEach(plot -> plot.setOwnerAbs(null));
+            release.run();
+            player.sendMessage(TranslatableCaption.of("working.plot_not_claimed"));
+        };
+        try {
+            plots.forEach(plot -> plot.setOwnerAbs(player.getUUID()));
+            DBFunc.createPlotsSafe(plots, Settings.Enabled_Components.PERSISTENT_META ? cost : 0, () -> {
+                try {
+                    if (cost > 0) spendGrants(player, cost);
+                    success.run();
+                } finally {
+                    release.run();
+                }
+            }, failure);
+        } catch (RuntimeException exception) {
+            failure.run();
+            throw exception;
+        }
+        return true;
+    }
 
-        DBFunc.createPlotSafe(plot, runnableVal, () -> claimSingle(player, plot, plotArea, schematic));
-
+    private static void spendGrants(PlotPlayer<?> player, int cost) {
+        int left = player.applyGrantDebit(cost);
+        player.sendMessage(
+                TranslatableCaption.of("grants.removed_granted_plot"),
+                TagResolver.builder()
+                        .tag("used_grants", Tag.inserting(Component.text(cost)))
+                        .tag("remaining_grants", Tag.inserting(Component.text(left)))
+                        .build()
+        );
     }
 
     @Override
@@ -271,7 +271,8 @@ public class Auto extends SubCommand {
             );
             return false;
         }
-        if (!force && sizeX * sizeZ > Settings.Claim.MAX_AUTO_AREA) {
+        if (sizeX <= 0 || sizeZ <= 0 || (long) sizeX * sizeZ > Integer.MAX_VALUE
+                || (!force && sizeX * sizeZ > Settings.Claim.MAX_AUTO_AREA)) {
             player.sendMessage(
                     TranslatableCaption.of("permission.cant_claim_more_plots_num"),
                     TagResolver.resolver("amount", Tag.inserting(Component.text(Settings.Claim.MAX_AUTO_AREA)))
@@ -288,98 +289,44 @@ public class Auto extends SubCommand {
             }
         }
 
-        if (schematic != null && !schematic.isEmpty()) {
-            if (!plotarea.hasSchematic(schematic)) {
-                player.sendMessage(
-                        TranslatableCaption.of("schematics.schematic_invalid_named"),
-                        TagResolver.builder()
-                                .tag("schemname", Tag.inserting(Component.text(schematic)))
-                                .tag("reason", Tag.inserting(Component.text("non-existent")))
-                                .build()
-                );
-                return true;
-            }
-            if (!force && !player.hasPermission(
-                    Permission.PERMISSION_CLAIM_SCHEMATIC.format(schematic)
-            ) && !player.hasPermission("plots.admin.command.schematic")) {
-                player.sendMessage(
-                        TranslatableCaption.of("permission.no_permission"),
-                        TagResolver.resolver("node", Tag.inserting(Component.text("plots.claim.%s0")))
-                );
-                return true;
-            }
-        }
-        if (this.econHandler != null && plotarea.useEconomy() && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON)) {
-            PlotExpression costExp = plotarea.getPrices().get("claim");
-            PlotExpression mergeCostExp = plotarea.getPrices().get("merge");
-            int size = sizeX * sizeZ;
-            double mergeCost = size <= 1 || mergeCostExp == null ? 0d : mergeCostExp.evaluate(size);
-            double cost = costExp.evaluate(Settings.Limit.GLOBAL ?
-                    player.getPlotCount() :
-                    player.getPlotCount(plotarea.getWorldName()));
-            cost = size * cost + mergeCost;
-            if (cost > 0d) {
-                if (!this.econHandler.isSupported()) {
-                    player.sendMessage(TranslatableCaption.of("economy.vault_or_consumer_null"));
-                    return false;
-                }
-                if (!force && this.econHandler.getMoney(player) < cost) {
-                    player.sendMessage(
-                            TranslatableCaption.of("economy.cannot_afford_plot"),
-                            TagResolver.builder()
-                                    .tag("money", Tag.inserting(Component.text(this.econHandler.format(cost))))
-                                    .tag(
-                                            "balance",
-                                            Tag.inserting(Component.text(this.econHandler.format(this.econHandler.getMoney(player))))
-                                    )
-                                    .build()
-                    );
-                    return false;
-                }
-                this.econHandler.withdrawMoney(player, cost);
-                player.sendMessage(
-                        TranslatableCaption.of("economy.removed_balance"),
-                        TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(cost))))
-                );
-            }
-        }
+        if (!canUseSchematic(player, plotarea, schematic, force)) return false;
 
         List<Plot> plots = this.servicePipeline
                 .pump(new AutoQuery(player, null, sizeX, sizeZ, plotarea))
                 .through(AutoService.class)
                 .getResult();
 
-        plots = this.eventDispatcher.callAutoPlotsChosen(player, plots).getPlots();
-
-        if (plots.isEmpty()) {
+        final List<Plot> chosen = plots == null ? List.of()
+                : List.copyOf(this.eventDispatcher.callAutoPlotsChosen(player, plots).getPlots());
+        if (chosen.isEmpty() || (!force && chosen.size() > sizeX * sizeZ)) {
             player.sendMessage(TranslatableCaption.of("errors.no_free_plots"));
             return false;
-        } else if (plots.size() == 1) {
-            this.claimSingle(player, plots.get(0), plotarea, schematic);
-        } else {
-            final Iterator<Plot> plotIterator = plots.iterator();
-            while (plotIterator.hasNext()) {
-                Plot plot = plotIterator.next();
-                if (!plot.canClaim(player)) {
-                    continue;
-                }
-                plot.claim(player, !plotIterator.hasNext(), null, true, true);
+        }
+        final PlotArea target = plotarea;
+        final String selectedSchematic = schematic;
+        return submitClaims(player, target, chosen, force, () -> {
+            if (chosen.size() == 1) {
+                new AutoClaimFinishTask(player, chosen.getFirst(), target, selectedSchematic, eventDispatcher).call();
+                return;
+            }
+            for (int i = 0; i < chosen.size(); i++) {
+                Plot plot = chosen.get(i);
+                plot.claim(player, i + 1 == chosen.size(), null, false, true);
                 eventDispatcher.callPostAuto(player, plot);
             }
             final PlotAutoMergeEvent mergeEvent = this.eventDispatcher.callAutoMerge(
-                    plots.get(0),
-                    plots.stream().map(Plot::getId).collect(Collectors.toList())
+                    chosen.getFirst(),
+                    chosen.stream().map(Plot::getId).collect(Collectors.toList())
             );
             if (!force && mergeEvent.getEventResult() == Result.DENY) {
                 player.sendMessage(
                         TranslatableCaption.of("events.event_denied"),
                         TagResolver.resolver("value", Tag.inserting(Component.text("Auto merge")))
                 );
-                return false;
+                return;
             }
-            return plotarea.mergePlots(mergeEvent.getPlots(), true);
-        }
-        return true;
+            target.mergePlots(mergeEvent.getPlots(), true);
+        });
     }
 
 }

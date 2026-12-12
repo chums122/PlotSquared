@@ -70,13 +70,18 @@ public class Debug extends SubCommand {
                     TranslatableCaption.of("commandconfig.command_syntax"),
                     TagResolver.resolver(
                             "value",
-                            Tag.inserting(Component.text("/plot debug <player | debug-players | entitytypes | msg>"))
+                            Tag.inserting(Component.text("/plot debug <player | debug-players | entitytypes | uuids>"))
                     )
             );
         }
         if (args.length > 0) {
             if ("player".equalsIgnoreCase(args[0])) {
-                for (Map.Entry<String, Object> meta : player.getMeta().entrySet()) {
+                var metadata = player.getMeta();
+                if (metadata == null || metadata.isEmpty()) {
+                    player.sendMessage(StaticCaption.of("<prefix>No player metadata."));
+                    return true;
+                }
+                for (Map.Entry<String, Object> meta : metadata.entrySet()) {
                     player.sendMessage(StaticCaption.of("Key: " + meta.getKey() + " Value: " + meta
                             .getValue()
                             .toString() + " , "));
@@ -185,8 +190,8 @@ public class Debug extends SubCommand {
 
     @Override
     public Collection<Command> tab(final PlotPlayer<?> player, String[] args, boolean space) {
-        return Stream.of("debug-players", "entitytypes")
-                .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ENGLISH)))
+        return Stream.of("player", "debug-players", "entitytypes", "uuids")
+                .filter(value -> args.length == 0 || value.startsWith(args[0].toLowerCase(Locale.ENGLISH)))
                 .map(value -> new Command(null, false, value, "plots.admin", RequiredType.NONE, null) {
                 }).collect(Collectors.toList());
     }

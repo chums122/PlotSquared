@@ -26,11 +26,6 @@ import java.util.Collection;
 /**
  * This class should be implemented by each platform to allow PlotSquared to interact
  * with the world management solution used on the server.
- * <p>
- * Special support for world management plugins such as Multiverse and
- * Hyperverse can be added by extending the platform specific class. This
- * way PlotSquared can hook into different APIs and provide better support for that
- * particular plugin
  */
 public interface PlatformWorldManager<T> {
 

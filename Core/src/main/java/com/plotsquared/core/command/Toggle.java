@@ -29,34 +29,13 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 @CommandDeclaration(command = "toggle",
         aliases = {"attribute"},
         permission = "plots.toggle",
-        usage = "/plot toggle <chat | chatspy | clear-confirmation | time | titles | worldedit>",
+        usage = "/plot toggle <clear-confirmation | time | titles | worldedit>",
         requiredType = RequiredType.NONE,
         category = CommandCategory.SETTINGS)
 public class Toggle extends Command {
 
     public Toggle() {
         super(MainCommand.getInstance(), true);
-    }
-
-    @CommandDeclaration(command = "chatspy",
-            aliases = {"spy"},
-            permission = "plots.admin.command.chatspy")
-    public void chatspy(
-            Command command, PlotPlayer<?> player, String[] args,
-            RunnableVal3<Command, Runnable, Runnable> confirm,
-            RunnableVal2<Command, CommandResult> whenDone
-    ) {
-        if (toggle(player, "chatspy")) {
-            player.sendMessage(
-                    TranslatableCaption.of("toggle.toggle_disabled"),
-                    TagResolver.resolver("setting", Tag.inserting(Component.text(command.toString())))
-            );
-        } else {
-            player.sendMessage(
-                    TranslatableCaption.of("toggle.toggle_enabled"),
-                    TagResolver.resolver("setting", Tag.inserting(Component.text(command.toString())))
-            );
-        }
     }
 
     @CommandDeclaration(command = "worldedit",
@@ -68,26 +47,6 @@ public class Toggle extends Command {
             RunnableVal2<Command, CommandResult> whenDone
     ) {
         if (toggle(player, "worldedit")) {
-            player.sendMessage(
-                    TranslatableCaption.of("toggle.toggle_disabled"),
-                    TagResolver.resolver("setting", Tag.inserting(Component.text(command.toString())))
-            );
-        } else {
-            player.sendMessage(
-                    TranslatableCaption.of("toggle.toggle_enabled"),
-                    TagResolver.resolver("setting", Tag.inserting(Component.text(command.toString())))
-            );
-        }
-    }
-
-    @CommandDeclaration(command = "chat",
-            permission = "plots.toggle.chat")
-    public void chat(
-            Command command, PlotPlayer<?> player, String[] args,
-            RunnableVal3<Command, Runnable, Runnable> confirm,
-            RunnableVal2<Command, CommandResult> whenDone
-    ) {
-        if (toggle(player, "chat")) {
             player.sendMessage(
                     TranslatableCaption.of("toggle.toggle_disabled"),
                     TagResolver.resolver("setting", Tag.inserting(Component.text(command.toString())))

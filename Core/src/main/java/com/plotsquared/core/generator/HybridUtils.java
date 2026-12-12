@@ -66,13 +66,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class HybridUtils {
 
@@ -84,13 +82,36 @@ public class HybridUtils {
      */
     @Deprecated(forRemoval = true, since = "7.0.0")
     public static HybridUtils manager;
-    public static Set<BlockVector2> regions;
-    public static int height;
-    // Use ordered for reasonable chunk loading order to reduce paper unloading neighbour chunks and then us attempting to load
-    // them again, causing errors
-    public static Set<BlockVector2> chunks = new LinkedHashSet<>();
-    public static PlotArea area;
-    public static boolean UPDATE = false;
+    private static RoadJob activeRoads;
+
+    public record RoadJob(PlotArea area, int height, Set<BlockVector2> regions, Set<BlockVector2> chunks,
+                          long total, boolean updateWalls) {
+        public long remaining() {
+            return 1024L * regions.size() + chunks.size();
+        }
+
+        public long regionsLeft() {
+            return Math.ceilDiv(remaining(), 1024L);
+        }
+
+        public long percent() {
+            return total == 0 ? 100 : (total - remaining()) * 100 / total;
+        }
+
+        public String world() {
+            return area.getWorldName();
+        }
+    }
+
+    public static RoadJob roadStatus() {
+        return activeRoads;
+    }
+
+    public static boolean stopRoadUpdate() {
+        if (activeRoads == null) return false;
+        activeRoads = null;
+        return true;
+    }
 
     private final PlotAreaManager plotAreaManager;
     private final ChunkManager chunkManager;
@@ -347,7 +368,9 @@ public class HybridUtils {
                         whenDone.value.variety /= analysis.size();
                         whenDone.value.variety_sd /= analysis.size();
                     } else {
-                        whenDone.value = analysis.get(0);
+                        whenDone.value = null;
+                        TaskManager.runTask(whenDone);
+                        return;
                     }
                     List<Integer> result = new ArrayList<>();
                     result.add(whenDone.value.changes);
@@ -365,6 +388,8 @@ public class HybridUtils {
                             result);
                     PlotFlagAddEvent event = eventDispatcher.callFlagAdd(plotFlag, origin);
                     if (event.getEventResult() == Result.DENY) {
+                        whenDone.value = null;
+                        TaskManager.runTask(whenDone);
                         return;
                     }
                     origin.setFlag(event.getFlag());
@@ -398,165 +423,69 @@ public class HybridUtils {
     }
 
     public boolean scheduleRoadUpdate(PlotArea area, int extend) {
-        if (HybridUtils.UPDATE) {
-            return false;
-        }
-        HybridUtils.UPDATE = true;
-        Set<BlockVector2> regions = this.worldUtil.getChunkChunks(PlotSquared.platform().getPlatformWorld(area.getWorldName()));
-        return scheduleRoadUpdate(area, regions, extend, new LinkedHashSet<>());
+        if (activeRoads != null) return false;
+        var regions = worldUtil.getChunkChunks(PlotSquared.platform().getPlatformWorld(area.getWorldName()));
+        return scheduleRoadUpdate(area, regions, extend, Set.of(), true);
     }
 
     public boolean scheduleSingleRegionRoadUpdate(Plot plot, int extend) {
-        if (HybridUtils.UPDATE) {
-            return false;
-        }
-        HybridUtils.UPDATE = true;
-        Set<BlockVector2> regions = new HashSet<>();
-        regions.add(RegionManager.getRegion(plot.getCenterSynchronous()));
-        return scheduleRoadUpdate(plot.getArea(), regions, extend, new LinkedHashSet<>());
+        return scheduleRoadUpdate(plot.getArea(), Set.of(RegionManager.getRegion(plot.getCenterSynchronous())),
+                extend, Set.of(), false);
     }
 
-    public boolean scheduleRoadUpdate(
-            final PlotArea area,
-            Set<BlockVector2> regions,
-            final int extend,
-            Set<BlockVector2> chunks
-    ) {
-        HybridUtils.regions = regions;
-        HybridUtils.area = area;
-        HybridUtils.height = extend;
-        HybridUtils.chunks = chunks;
-        final int initial = 1024 * regions.size() + chunks.size();
-        final AtomicInteger count = new AtomicInteger(0);
-        TaskManager.runTask(new Runnable() {
-            @Override
-            public void run() {
-                if (!UPDATE) {
-                    Iterator<BlockVector2> iter = chunks.iterator();
-                    QueueCoordinator queue = blockQueue.getNewQueue(worldUtil.getWeWorld(area.getWorldName()));
-                    queue.setShouldGen(false);
-                    while (iter.hasNext()) {
-                        BlockVector2 chunk = iter.next();
-                        iter.remove();
-                        RoadRegenerateResult result = regenerateRoad(area, chunk, extend, queue);
-                        if (result != RoadRegenerateResult.SUCCESS) {
-                            LOGGER.info(
-                                    "Failed to regenerate roads in chunk {}: {}", chunk,
-                                    result.getMessage()
-                            );
-                            if (result.irrecoverable()) {
-                                LOGGER.error("Cancelling road regen");
-                                chunks.clear();
-                                queue.cancel();
-                                HybridUtils.regions.clear();
-                                return;
-                            }
-                        }
-                    }
-                    queue.enqueue();
-                    LOGGER.info("Cancelled road task");
-                    return;
-                }
-                count.incrementAndGet();
-                if (count.intValue() % 10 == 0) {
-                    LOGGER.info("Progress: {}%", 100 * (initial - (chunks.size() + 1024 * regions.size())) / initial);
-                }
-                if (HybridUtils.regions.isEmpty() && chunks.isEmpty()) {
-                    regeneratePlotWalls(area);
-
-                    HybridUtils.UPDATE = false;
-                    LOGGER.info("Finished road conversion");
-                    // CANCEL TASK
-                } else {
-                    final Runnable task = this;
-                    TaskManager.runTaskAsync(() -> {
-                        try {
-                            if (chunks.size() < 64) {
-                                if (!HybridUtils.regions.isEmpty()) {
-                                    Iterator<BlockVector2> iterator = HybridUtils.regions.iterator();
-                                    BlockVector2 loc = iterator.next();
-                                    iterator.remove();
-                                    LOGGER.info("Updating .mcr: {}, {} (approx 1024 chunks)", loc.getX(), loc.getZ());
-                                    LOGGER.info("- Remaining: {}", HybridUtils.regions.size());
-                                    chunks.addAll(getChunks(loc));
-                                    System.gc();
-                                }
-                            }
-                            if (!chunks.isEmpty()) {
-                                TaskManager.getPlatformImplementation().sync(() -> {
-                                    Iterator<BlockVector2> iterator = chunks.iterator();
-                                    if (chunks.size() >= 32) {
-                                        QueueCoordinator queue = blockQueue.getNewQueue(worldUtil.getWeWorld(area.getWorldName()));
-                                        queue.setShouldGen(false);
-                                        for (int i = 0; i < 32; i++) {
-                                            final BlockVector2 chunk = iterator.next();
-                                            iterator.remove();
-                                            RoadRegenerateResult result = regenerateRoad(area, chunk, extend, queue);
-                                            if (result != RoadRegenerateResult.SUCCESS) {
-                                                LOGGER.info(
-                                                        "Failed to regenerate the road in chunk {}: {}", chunk,
-                                                        result.getMessage()
-                                                );
-                                                if (result.irrecoverable()) {
-                                                    LOGGER.error("Cancelling road regen");
-                                                    chunks.clear();
-                                                    queue.cancel();
-                                                    HybridUtils.regions.clear();
-                                                    TaskManager.runTaskLater(task, TaskTime.seconds(1L));
-                                                    return null;
-                                                }
-                                            }
-                                        }
-                                        queue.setCompleteTask(task);
-                                        queue.enqueue();
-                                        return null;
-                                    }
-                                    QueueCoordinator queue = blockQueue.getNewQueue(worldUtil.getWeWorld(area.getWorldName()));
-                                    queue.setShouldGen(false);
-                                    while (!chunks.isEmpty()) {
-                                        final BlockVector2 chunk = iterator.next();
-                                        iterator.remove();
-                                        RoadRegenerateResult result = regenerateRoad(area, chunk, extend, queue);
-                                        if (result != RoadRegenerateResult.SUCCESS) {
-                                            LOGGER.info(
-                                                    "Failed to regenerate road in chunk {}: {}", chunk,
-                                                    result.getMessage()
-                                            );
-                                            if (result.irrecoverable()) {
-                                                LOGGER.error("Cancelling road regen");
-                                                chunks.clear();
-                                                queue.cancel();
-                                                HybridUtils.regions.clear();
-                                                TaskManager.runTaskLater(task, TaskTime.seconds(1L));
-                                                return null;
-                                            }
-                                        }
-                                    }
-                                    queue.setCompleteTask(task);
-                                    queue.enqueue();
-                                    return null;
-                                });
-                                return;
-                            }
-                        } catch (Exception e) {
-                            Iterator<BlockVector2> iterator = HybridUtils.regions.iterator();
-                            BlockVector2 loc = iterator.next();
-                            iterator.remove();
-                            LOGGER.error(
-                                    "Error! Could not update '{}/region/r.{}.{}.mca' (Corrupt chunk?)",
-                                    area.getWorldHash(),
-                                    loc.getX(),
-                                    loc.getZ(),
-                                    e
-                            );
-                        }
-                        TaskManager.runTaskLater(task, TaskTime.seconds(1L));
-                    });
-                }
-            }
-        });
+    // Commands, persistence restore and batch completions all run on the main thread.
+    public boolean scheduleRoadUpdate(PlotArea area, Set<BlockVector2> regions, int extend,
+                                      Set<BlockVector2> chunks, boolean updateWalls) {
+        if (activeRoads != null) return false;
+        RoadJob job = new RoadJob(area, extend, new LinkedHashSet<>(regions), new LinkedHashSet<>(chunks),
+                1024L * regions.size() + chunks.size(), updateWalls);
+        activeRoads = job;
+        TaskManager.runTaskLater(() -> processRoadBatch(job), TaskTime.ticks(1L));
         return true;
     }
+
+    private void processRoadBatch(RoadJob job) {
+        if (activeRoads != job) return;
+        try {
+            if (job.chunks.isEmpty()) {
+                if (job.regions.isEmpty()) {
+                    if (job.updateWalls) regeneratePlotWalls(job.area);
+                    activeRoads = null;
+                    LOGGER.info("Finished road regeneration in {}", job.world());
+                    return;
+                }
+                var regions = job.regions.iterator();
+                job.chunks.addAll(getChunks(regions.next()));
+                regions.remove();
+            }
+            var batch = job.chunks.stream().limit(32).toList();
+            QueueCoordinator queue = blockQueue.getNewQueue(worldUtil.getWeWorld(job.world()));
+            queue.setShouldGen(false);
+            for (BlockVector2 chunk : batch) {
+                RoadRegenerateResult result = regenerateRoad(job.area, chunk, job.height, queue);
+                if (result != RoadRegenerateResult.SUCCESS) {
+                    LOGGER.warn("Failed to regenerate roads in chunk {}: {}", chunk, result.getMessage());
+                    if (result.irrecoverable()) {
+                        activeRoads = null;
+                        // No work has been enqueued yet.
+                        return;
+                    }
+                }
+            }
+            // Persist in-flight chunks until the queue confirms completion. A stopped job
+            // must never submit more work, even if another job has already started.
+            queue.setCompleteTask(() -> TaskManager.runTaskLater(() -> {
+                if (activeRoads != job) return;
+                job.chunks.removeAll(batch);
+                processRoadBatch(job);
+            }, TaskTime.ticks(1L)));
+            if (!queue.enqueue()) throw new IllegalStateException("Failed to enqueue road batch");
+        } catch (RuntimeException ex) {
+            activeRoads = null;
+            LOGGER.error("Road regeneration failed in {}", job.world(), ex);
+        }
+    }
+
 
     public boolean setupRoadSchematic(Plot plot) {
         final String world = plot.getWorldName();

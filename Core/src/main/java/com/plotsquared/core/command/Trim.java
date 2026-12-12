@@ -20,17 +20,17 @@ package com.plotsquared.core.command;
 
 import com.google.inject.Inject;
 import com.plotsquared.core.PlotSquared;
-import com.plotsquared.core.configuration.caption.StaticCaption;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
+import com.plotsquared.core.generator.SquarePlotManager;
 import com.plotsquared.core.location.Location;
 import com.plotsquared.core.location.World;
 import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
+import com.plotsquared.core.plot.PlotArea;
+import com.plotsquared.core.plot.PlotAreaType;
 import com.plotsquared.core.plot.world.PlotAreaManager;
 import com.plotsquared.core.queue.GlobalBlockQueue;
 import com.plotsquared.core.queue.QueueCoordinator;
-import com.plotsquared.core.util.RegionManager;
-import com.plotsquared.core.util.RegionUtil;
 import com.plotsquared.core.util.WorldUtil;
 import com.plotsquared.core.util.query.PlotQuery;
 import com.plotsquared.core.util.task.RunnableVal;
@@ -38,19 +38,17 @@ import com.plotsquared.core.util.task.RunnableVal2;
 import com.plotsquared.core.util.task.TaskManager;
 import com.plotsquared.core.util.task.TaskTime;
 import com.sk89q.worldedit.math.BlockVector2;
-import com.sk89q.worldedit.regions.CuboidRegion;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
 @CommandDeclaration(command = "trim",
         permission = "plots.admin",
-        usage = "/plot trim <world> [regenerate]",
+        usage = "/plot trim <world> [true|false]",
         requiredType = RequiredType.CONSOLE,
         category = CommandCategory.ADMINISTRATION)
 public class Trim extends SubCommand {
@@ -61,19 +59,16 @@ public class Trim extends SubCommand {
     private final PlotAreaManager plotAreaManager;
     private final WorldUtil worldUtil;
     private final GlobalBlockQueue blockQueue;
-    private final RegionManager regionManager;
 
     @Inject
     public Trim(
             final @NonNull PlotAreaManager plotAreaManager,
             final @NonNull WorldUtil worldUtil,
-            final @NonNull GlobalBlockQueue blockQueue,
-            final @NonNull RegionManager regionManager
+            final @NonNull GlobalBlockQueue blockQueue
     ) {
         this.plotAreaManager = plotAreaManager;
         this.worldUtil = worldUtil;
         this.blockQueue = blockQueue;
-        this.regionManager = regionManager;
     }
 
     /**
@@ -90,17 +85,10 @@ public class Trim extends SubCommand {
         if (result == null) {
             return false;
         }
-        TranslatableCaption.of("trim.trim_starting");
         final List<Plot> plots = PlotQuery.newQuery().inWorld(worldName).asList();
-        if (PlotSquared.platform().expireManager() != null) {
-            plots.removeAll(PlotSquared.platform().expireManager().getPendingExpired());
-        }
         World<?> world = PlotSquared.platform().getPlatformWorld(worldName);
         result.value1 = new HashSet<>(PlotSquared.platform().worldUtil().getChunkChunks(world));
         result.value2 = new HashSet<>();
-        StaticCaption.of(" - MCA #: " + result.value1.size());
-        StaticCaption.of(" - CHUNKS: " + (result.value1.size() * 1024) + " (max)");
-        StaticCaption.of(" - TIME ESTIMATE: 12 Parsecs");
         TaskManager.getPlatformImplementation().objectTask(plots, new RunnableVal<>() {
             @Override
             public void run(Plot plot) {
@@ -125,94 +113,114 @@ public class Trim extends SubCommand {
 
     @Override
     public boolean onCommand(final PlotPlayer<?> player, String[] args) {
-        if (args.length == 0) {
+        if (args.length < 1 || args.length > 2 || (args.length == 2
+                && !"true".equalsIgnoreCase(args[1]) && !"false".equalsIgnoreCase(args[1]))) {
             sendUsage(player);
             return false;
         }
         final String world = args[0];
-        if (!this.worldUtil.isWorld(world) || !this.plotAreaManager.hasPlotArea(world)) {
-            player.sendMessage(TranslatableCaption.of("errors.not_valid_world"));
-            return false;
-        }
         if (Trim.TASK) {
             player.sendMessage(TranslatableCaption.of("trim.trim_in_progress"));
             return false;
         }
+        Set<PlotArea> areas = plotAreaManager.getPlotAreasSet(world);
+        if (areas.size() != 1 || !worldUtil.isWorld(world)) {
+            player.sendMessage(TranslatableCaption.of("errors.invalid_plot_world"));
+            return false;
+        }
+        PlotArea area = areas.iterator().next();
+        if (area.getType() != PlotAreaType.NORMAL || !(area.getPlotManager() instanceof SquarePlotManager square)
+                || !canTrim(area)) {
+            player.sendMessage(TranslatableCaption.of("trim.unsafe"));
+            return false;
+        }
+        final boolean includeMixed = args.length == 2 && Boolean.parseBoolean(args[1]);
+        player.sendMessage(TranslatableCaption.of("trim.trim_starting"));
+        var regions = worldUtil.getChunkChunks(PlotSquared.platform().getPlatformWorld(world)).iterator();
         Trim.TASK = true;
-        final boolean regen = args.length == 2 && Boolean.parseBoolean(args[1]);
-        getTrimRegions(world, new RunnableVal2<>() {
-            @Override
-            public void run(Set<BlockVector2> viable, final Set<BlockVector2> nonViable) {
-                Runnable regenTask;
-                if (regen) {
-                    LOGGER.info("Starting regen task");
-                    LOGGER.info(" - This is a VERY slow command");
-                    LOGGER.info(" - It will say 'Trim done!' when complete");
-                    regenTask = new Runnable() {
-                        @Override
-                        public void run() {
-                            if (nonViable.isEmpty()) {
-                                Trim.TASK = false;
-                                player.sendMessage(TranslatableCaption.of("trim.trim_done"));
-                                LOGGER.info("Trim done!");
-                                return;
-                            }
-                            Iterator<BlockVector2> iterator = nonViable.iterator();
-                            BlockVector2 mcr = iterator.next();
-                            iterator.remove();
-                            int cbx = mcr.getX() << 5;
-                            int cbz = mcr.getZ() << 5;
-                            // get all 1024 chunks
-                            HashSet<BlockVector2> chunks = new HashSet<>();
-                            for (int x = cbx; x < cbx + 32; x++) {
-                                for (int z = cbz; z < cbz + 32; z++) {
-                                    BlockVector2 loc = BlockVector2.at(x, z);
-                                    chunks.add(loc);
-                                }
-                            }
-                            int bx = cbx << 4;
-                            int bz = cbz << 4;
-                            CuboidRegion region =
-                                    RegionUtil.createRegion(bx, bx + 511, 0, 0, bz, bz + 511);
-                            for (Plot plot : PlotQuery.newQuery().inWorld(world)) {
-                                Location bot = plot.getBottomAbs();
-                                Location top = plot.getExtendedTopAbs();
-                                CuboidRegion plotReg = RegionUtil
-                                        .createRegion(bot.getX(), top.getX(), 0, 0, bot.getZ(), top.getZ());
-                                if (!RegionUtil.intersects(region, plotReg)) {
-                                    continue;
-                                }
-                                for (int x = plotReg.getMinimumPoint().getX() >> 4;
-                                     x <= plotReg.getMaximumPoint().getX() >> 4; x++) {
-                                    for (int z = plotReg.getMinimumPoint().getZ() >> 4;
-                                         z <= plotReg.getMaximumPoint().getZ() >> 4; z++) {
-                                        BlockVector2 loc = BlockVector2.at(x, z);
-                                        chunks.remove(loc);
-                                    }
-                                }
-                            }
-                            final QueueCoordinator queue = blockQueue.getNewQueue(worldUtil.getWeWorld(world));
-                            TaskManager.getPlatformImplementation().objectTask(chunks, new RunnableVal<>() {
-                                @Override
-                                public void run(BlockVector2 value) {
-                                    queue.regenChunk(value.getX(), value.getZ());
-                                }
-                            }).thenAccept(ignore -> TaskManager.getPlatformImplementation()
-                                    .taskLater(this, TaskTime.ticks(1L)));
-                        }
-                    };
-                } else {
-                    regenTask = () -> {
-                        Trim.TASK = false;
-                        player.sendMessage(TranslatableCaption.of("trim.trim_done"));
-                        LOGGER.info("Trim done!");
-                    };
-                }
-                regionManager.deleteRegionFiles(world, viable, regenTask);
+        new Runnable() {
+            private BlockVector2 region;
+            private int batch;
 
+            @Override
+            public void run() {
+                try {
+                    if (!canTrim(area)) {
+                        Trim.TASK = false;
+                        player.sendMessage(TranslatableCaption.of("trim.unsafe"));
+                        return;
+                    }
+                    if (region == null) {
+                        if (!regions.hasNext()) {
+                            Trim.TASK = false;
+                            player.sendMessage(TranslatableCaption.of("trim.trim_done"));
+                            return;
+                        }
+                        region = regions.next();
+                        batch = 0;
+                        if (!includeMixed && hasClaims(region, square)) {
+                            region = null;
+                            next();
+                            return;
+                        }
+                    }
+
+                    // Do not unlink live region files. Bound the temporary regeneration
+                    // clipboard to four by four chunks, then wait for the queue to finish.
+                    int x = (region.getX() << 5) + (batch % 8) * 4;
+                    int z = (region.getZ() << 5) + (batch / 8) * 4;
+                    if (++batch == 64) {
+                        region = null;
+                    }
+                    QueueCoordinator queue = null;
+                    for (int dx = 0; dx < 4; dx++) {
+                        for (int dz = 0; dz < 4; dz++) {
+                            if (square.hasOwnedPlotInChunk((x + dx) << 4, (z + dz) << 4)) {
+                                continue;
+                            }
+                            if (queue == null) {
+                                queue = blockQueue.getNewQueue(worldUtil.getWeWorld(world));
+                                queue.setShouldGen(false);
+                            }
+                            queue.regenChunk(x + dx, z + dz);
+                        }
+                    }
+                    if (queue == null) {
+                        next();
+                    } else {
+                        queue.setCompleteTask(this::next);
+                        if (!queue.enqueue()) {
+                            throw new IllegalStateException("Could not enqueue trim batch");
+                        }
+                    }
+                } catch (RuntimeException failure) {
+                    Trim.TASK = false;
+                    LOGGER.error("Trim failed for {}", world, failure);
+                    player.sendMessage(TranslatableCaption.of("trim.failed"));
+                }
             }
-        });
+
+            private void next() {
+                TaskManager.runTaskLater(this, TaskTime.ticks(1L));
+            }
+        }.run();
         return true;
     }
 
+    private boolean canTrim(PlotArea area) {
+        return PlotSquared.get().canAutoTrim(area)
+                && PlotSquared.platform().playerManager().getPlayers().stream()
+                .noneMatch(player -> area.getWorldName().equals(player.getLocation().getWorldName()));
+    }
+
+    private static boolean hasClaims(BlockVector2 region, SquarePlotManager manager) {
+        for (int x = 0; x < 32; x++) {
+            for (int z = 0; z < 32; z++) {
+                if (manager.hasOwnedPlotInChunk((region.getX() << 9) + (x << 4), (region.getZ() << 9) + (z << 4))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 }

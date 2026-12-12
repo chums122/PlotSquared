@@ -39,12 +39,19 @@ import java.util.Set;
 
 public class AugmentedUtils {
 
-    private static boolean enabled = true;
+    private static final ThreadLocal<Boolean> BYPASS = new ThreadLocal<>();
 
     public static void bypass(boolean bypass, Runnable run) {
-        enabled = bypass;
-        run.run();
-        enabled = true;
+        if (!bypass || Boolean.TRUE.equals(BYPASS.get())) {
+            run.run();
+            return;
+        }
+        BYPASS.set(true);
+        try {
+            run.run();
+        } finally {
+            BYPASS.remove();
+        }
     }
 
     /**
@@ -65,7 +72,7 @@ public class AugmentedUtils {
             final int chunkZ,
             @Nullable QueueCoordinator queue
     ) {
-        if (!enabled) {
+        if (Boolean.TRUE.equals(BYPASS.get())) {
             return false;
         }
         // The coordinates of the block on the

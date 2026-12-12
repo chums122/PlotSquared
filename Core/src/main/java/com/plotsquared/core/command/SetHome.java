@@ -30,7 +30,6 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 @CommandDeclaration(command = "sethome",
         permission = "plots.set.home",
         usage = "/plot sethome [none]",
-        aliases = {"sh", "seth"},
         category = CommandCategory.SETTINGS,
         requiredType = RequiredType.PLAYER)
 public class SetHome extends SetCommand {

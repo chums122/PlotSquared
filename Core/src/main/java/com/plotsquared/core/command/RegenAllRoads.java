@@ -32,7 +32,6 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 @CommandDeclaration(command = "regenallroads",
-        aliases = {"rgar"},
         usage = "/plot regenallroads <world> [height]",
         category = CommandCategory.ADMINISTRATION,
         requiredType = RequiredType.CONSOLE,

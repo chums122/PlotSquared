@@ -31,10 +31,7 @@ import com.plotsquared.core.configuration.caption.load.DefaultCaptionProvider;
 import com.plotsquared.core.configuration.file.YamlConfiguration;
 import com.plotsquared.core.configuration.serialization.ConfigurationSerialization;
 import com.plotsquared.core.database.DBFunc;
-import com.plotsquared.core.database.Database;
-import com.plotsquared.core.database.MySQL;
 import com.plotsquared.core.database.SQLManager;
-import com.plotsquared.core.database.SQLite;
 import com.plotsquared.core.generator.GeneratorWrapper;
 import com.plotsquared.core.generator.HybridPlotWorld;
 import com.plotsquared.core.generator.HybridUtils;
@@ -55,13 +52,10 @@ import com.plotsquared.core.plot.expiration.ExpireManager;
 import com.plotsquared.core.plot.expiration.ExpiryTask;
 import com.plotsquared.core.plot.flag.GlobalFlagContainer;
 import com.plotsquared.core.plot.world.PlotAreaManager;
-import com.plotsquared.core.plot.world.SinglePlotArea;
-import com.plotsquared.core.plot.world.SinglePlotAreaManager;
 import com.plotsquared.core.util.EventDispatcher;
 import com.plotsquared.core.util.FileUtils;
 import com.plotsquared.core.util.LegacyConverter;
 import com.plotsquared.core.util.MathMan;
-import com.plotsquared.core.util.ReflectionUtils;
 import com.plotsquared.core.util.task.TaskManager;
 import com.plotsquared.core.uuid.UUIDPipeline;
 import com.sk89q.worldedit.WorldEdit;
@@ -98,6 +92,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -140,6 +135,9 @@ public class PlotSquared {
     private YamlConfiguration worldConfiguration;
     // Temporary hold the plots/clusters before the worlds load
     private HashMap<String, Set<PlotCluster>> clustersTmp;
+    private final Set<PlotArea> verifiedAreas = Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean ownershipLoaded;
+
     private YamlConfiguration config;
     // Platform / Version / Update URL
     private PlotVersion version;
@@ -180,7 +178,7 @@ public class PlotSquared {
 
         // load configs before reading from settings
         if (!setupConfigs()) {
-            return;
+            throw new IllegalStateException("PlotSquared configuration could not be initialized");
         }
 
         this.captionLoader = CaptionLoader.of(
@@ -206,8 +204,6 @@ public class PlotSquared {
         GlobalFlagContainer.setup();
 
         try {
-            String ver = this.platform.serverNativePackage();
-            new ReflectionUtils(ver.isEmpty() ? null : ver);
             try {
                 URL logurl = PlotSquared.class.getProtectionDomain().getCodeSource().getLocation();
                 this.jarFile = new File(
@@ -233,10 +229,6 @@ public class PlotSquared {
             // Create plot listener
             this.plotListener = new PlotListener(this.eventDispatcher);
 
-            // Copy files
-            copyFile("town.template", Settings.Paths.TEMPLATES);
-            copyFile("bridge.template", Settings.Paths.TEMPLATES);
-            copyFile("skyblock.template", Settings.Paths.TEMPLATES);
             showDebug();
         } catch (Throwable e) {
             LOGGER.error(e);
@@ -266,18 +258,10 @@ public class PlotSquared {
 
     public void loadCaptionMap() throws Exception {
         this.platform.copyCaptionMaps();
-        // Setup localization
-        CaptionMap captionMap;
-        if (Settings.Enabled_Components.PER_USER_LOCALE) {
-            captionMap = this.captionLoader.loadAll(this.platform.getDirectory().toPath().resolve("lang"));
-        } else {
-            String fileName = "messages_" + Settings.Enabled_Components.DEFAULT_LOCALE + ".json";
-            captionMap = this.captionLoader.loadOrCreateSingle(this.platform
-                    .getDirectory()
-                    .toPath()
-                    .resolve("lang")
-                    .resolve(fileName));
-        }
+        String fileName = "messages_" + Settings.Enabled_Components.DEFAULT_LOCALE + ".json";
+        CaptionMap captionMap = this.captionLoader.loadOrCreateSingle(
+                this.platform.getDirectory().toPath().resolve("lang").resolve(fileName)
+        );
         this.captionMaps.put(TranslatableCaption.DEFAULT_NAMESPACE, captionMap);
         LOGGER.info(
                 "Loaded caption map for namespace 'plotsquared': {}",
@@ -297,11 +281,11 @@ public class PlotSquared {
     public void startExpiryTasks() {
         if (Settings.Enabled_Components.PLOT_EXPIRY) {
             ExpireManager expireManager = PlotSquared.platform().expireManager();
-            expireManager.runAutomatedTask();
             for (Settings.Auto_Clear settings : Settings.AUTO_CLEAR.getInstances()) {
                 ExpiryTask task = new ExpiryTask(settings, this.getPlotAreaManager());
                 expireManager.addTask(task);
             }
+            expireManager.runAutomatedTask();
         }
     }
 
@@ -344,6 +328,19 @@ public class PlotSquared {
         return Settings.PLATFORM;
     }
 
+    /** Only verified, nonempty areas may suppress normal chunk saves. */
+    public boolean canAutoTrim(PlotArea area) {
+        return Settings.Enabled_Components.DATABASE && DBFunc.dbManager != null
+                && ownershipLoaded && verifiedAreas.contains(area) && area.getPlotCount() > 0;
+    }
+
+    private static void attachClaim(PlotArea area, Plot plot) {
+        plot.setArea(area);
+        if (!plot.hasOwner() || area.getOwnedPlotAbs(plot.getId()) != plot) {
+            throw new IllegalStateException("Could not verify ownership of " + plot.getId() + " in " + area);
+        }
+    }
+
     /**
      * Add a global reference to a plot world.
      * <p>
@@ -354,6 +351,8 @@ public class PlotSquared {
      */
     @SuppressWarnings("unchecked")
     public void addPlotArea(final @NonNull PlotArea plotArea) {
+        verifiedAreas.remove(plotArea);
+        int attached = 0;
         HashMap<PlotId, Plot> plots;
         if (plots_tmp == null || (plots = plots_tmp.remove(plotArea.toString())) == null) {
             if (plotArea.getType() == PlotAreaType.PARTIAL) {
@@ -364,7 +363,8 @@ public class PlotSquared {
                         Entry<PlotId, Plot> next = iterator.next();
                         PlotId id = next.getKey();
                         if (plotArea.contains(id)) {
-                            next.getValue().setArea(plotArea);
+                            attachClaim(plotArea, next.getValue());
+                            attached++;
                             iterator.remove();
                         }
                     }
@@ -372,7 +372,8 @@ public class PlotSquared {
             }
         } else {
             for (Plot entry : plots.values()) {
-                entry.setArea(plotArea);
+                attachClaim(plotArea, entry);
+                attached++;
             }
         }
         Set<PlotCluster> clusters;
@@ -399,6 +400,14 @@ public class PlotSquared {
         }
         getPlotAreaManager().addPlotArea(plotArea);
         plotArea.setupBorder();
+        // An empty result can also mean a wrong database, prefix or world name.
+        if (ownershipLoaded && attached > 0 && attached == plotArea.getPlotCount()) {
+            verifiedAreas.add(plotArea);
+            LOGGER.info("Verified {} plot ownership records for {}", attached, plotArea);
+        } else if (Settings.Enabled_Components.CHUNK_PROCESSOR && Settings.Chunk_Processor.AUTO_TRIM) {
+            LOGGER.warn("Auto-trim suspended for {}. Verified {} claims, {} in memory. "
+                    + "Check storage and world names before restarting.", plotArea, attached, plotArea.getPlotCount());
+        }
         if (!Settings.Enabled_Components.PERSISTENT_ROAD_REGEN) {
             return;
         }
@@ -425,14 +434,15 @@ public class PlotSquared {
                 );
                 LOGGER.info("- Regions: {}", regions.size());
                 LOGGER.info("- Chunks: {}", chunks.size());
-                HybridUtils.UPDATE = true;
-                PlotSquared.platform().hybridUtils().scheduleRoadUpdate(plotArea, regions, height, chunks);
+                boolean walls = list.size() < 4 || (boolean) list.get(3);
+                TaskManager.runTask(() -> {
+                    if (PlotSquared.platform().hybridUtils().scheduleRoadUpdate(plotArea, regions, height, chunks, walls)
+                            && !file.delete()) {
+                        LOGGER.error("Could not delete road regeneration data {}", file);
+                    }
+                });
             } catch (IOException | ClassNotFoundException e) {
                 LOGGER.error("Error restarting road regeneration", e);
-            } finally {
-                if (!file.delete()) {
-                    LOGGER.error("Error deleting persistent_regen_data_{}. Please delete this file manually", plotArea.getId());
-                }
             }
         });
     }
@@ -443,6 +453,7 @@ public class PlotSquared {
      * @param area the {@link PlotArea} to remove
      */
     public void removePlotArea(final @NonNull PlotArea area) {
+        verifiedAreas.remove(area);
         getPlotAreaManager().removePlotArea(area);
         setPlotsTmp(area);
     }
@@ -1225,6 +1236,9 @@ public class PlotSquared {
      */
     public void disable() {
         try {
+            if (eventDispatcher == null) {
+                return; // Initialization stopped before event registration or database setup.
+            }
             eventDispatcher.unregisterAll();
             checkRoadRegenPersistence();
             // Validate that all data in the db is correct
@@ -1234,12 +1248,9 @@ public class PlotSquared {
             } catch (final Exception ignored) {
             }
             DBFunc.validatePlots(plots);
-
-            // Close the connection
+        } finally {
             DBFunc.close();
-        } catch (NullPointerException throwable) {
-            LOGGER.error("Could not close database connection", throwable);
-            throwable.printStackTrace();
+            DBFunc.dbManager = null;
         }
     }
 
@@ -1247,28 +1258,30 @@ public class PlotSquared {
      * Handle road regen persistence
      */
     private void checkRoadRegenPersistence() {
-        if (!HybridUtils.UPDATE || !Settings.Enabled_Components.PERSISTENT_ROAD_REGEN || (
-                HybridUtils.regions.isEmpty() && HybridUtils.chunks.isEmpty())) {
+        var job = HybridUtils.roadStatus();
+        if (job == null || !Settings.Enabled_Components.PERSISTENT_ROAD_REGEN || (
+                job.regions().isEmpty() && job.chunks().isEmpty())) {
             return;
         }
         LOGGER.info("Road regeneration incomplete. Saving incomplete regions to disk");
-        LOGGER.info("- regions: {}", HybridUtils.regions.size());
-        LOGGER.info("- chunks: {}", HybridUtils.chunks.size());
+        LOGGER.info("- regions: {}", job.regions().size());
+        LOGGER.info("- chunks: {}", job.chunks().size());
         ArrayList<int[]> regions = new ArrayList<>();
         ArrayList<int[]> chunks = new ArrayList<>();
-        for (BlockVector2 r : HybridUtils.regions) {
+        for (BlockVector2 r : job.regions()) {
             regions.add(new int[]{r.getBlockX(), r.getBlockZ()});
         }
-        for (BlockVector2 c : HybridUtils.chunks) {
+        for (BlockVector2 c : job.chunks()) {
             chunks.add(new int[]{c.getBlockX(), c.getBlockZ()});
         }
         List<Object> list = new ArrayList<>();
         list.add(regions);
         list.add(chunks);
-        list.add(HybridUtils.height);
+        list.add(job.height());
+        list.add(job.updateWalls());
         File file = new File(
-                this.platform.getDirectory() + File.separator + "persistent_regen_data_" + HybridUtils.area
-                        .getId() + "_" + HybridUtils.area.getWorldName());
+                this.platform.getDirectory() + File.separator + "persistent_regen_data_" + job.area()
+                        .getId() + "_" + job.area().getWorldName());
         if (file.exists() && !file.delete()) {
             LOGGER.error("persistent_regene_data file already exists and could not be deleted");
             return;
@@ -1285,56 +1298,22 @@ public class PlotSquared {
      * Set up the database connection.
      */
     public void setupDatabase() {
+        ownershipLoaded = false;
+        verifiedAreas.clear();
+        if (DBFunc.dbManager != null) DBFunc.close();
+        DBFunc.dbManager = null;
         try {
-            if (DBFunc.dbManager != null) {
-                DBFunc.dbManager.close();
-            }
-            Database database;
-            if (Storage.MySQL.USE) {
-                database = new MySQL(Storage.MySQL.HOST, Storage.MySQL.PORT, Storage.MySQL.DATABASE,
-                        Storage.MySQL.USER, Storage.MySQL.PASSWORD
-                );
-            } else if (Storage.SQLite.USE) {
-                File file = FileUtils.getFile(platform.getDirectory(), Storage.SQLite.DB + ".db");
-                database = new SQLite(file);
-            } else {
-                LOGGER.error("No storage type is set. Disabling PlotSquared");
-                this.platform.shutdown(); //shutdown used instead of disable because no database is set
-                return;
-            }
-            DBFunc.dbManager = new SQLManager(
-                    database,
-                    Storage.PREFIX,
-                    this.eventDispatcher,
-                    this.plotListener,
-                    this.worldConfiguration
-            );
-            this.plots_tmp = DBFunc.getPlots();
-            if (getPlotAreaManager() instanceof SinglePlotAreaManager) {
-                SinglePlotArea area = ((SinglePlotAreaManager) getPlotAreaManager()).getArea();
-                addPlotArea(area);
-                ConfigurationSection section = worldConfiguration.getConfigurationSection("worlds.*");
-                if (section == null) {
-                    section = worldConfiguration.createSection("worlds.*");
-                }
-                area.saveConfiguration(section);
-                area.loadDefaultConfiguration(section);
-            }
-            this.clustersTmp = DBFunc.getClusters();
-            LOGGER.info("Connection to database established. Type: {}", Storage.MySQL.USE ? "MySQL" : "SQLite");
-        } catch (ClassNotFoundException | SQLException e) {
-            LOGGER.error(
-                    "Failed to open database connection ({}). Disabling PlotSquared",
-                    Storage.MySQL.USE ? "MySQL" : "SQLite"
-            );
-            LOGGER.error("==== Here is an ugly stacktrace, if you are interested in those things ===");
-            e.printStackTrace();
-            LOGGER.error("==== End of stacktrace ====");
-            LOGGER.error(
-                    "Please go to the {} 'storage.yml' and configure the database correctly",
-                    platform.pluginName()
-            );
-            this.platform.shutdown(); //shutdown used instead of disable because of database error
+            var dialect = Storage.dialect();
+            var manager = new SQLManager(Storage.open(dialect), Storage.prefix(), this.worldConfiguration);
+            DBFunc.dbManager = manager;
+            this.plots_tmp = manager.getPlots();
+            this.clustersTmp = manager.getClusters();
+            ownershipLoaded = true;
+            LOGGER.info("Plot storage ready ({})", dialect);
+        } catch (SQLException | RuntimeException failure) {
+            DBFunc.close();
+            DBFunc.dbManager = null;
+            throw new IllegalStateException("Plot storage unavailable. Check config/storage.yml", failure);
         }
     }
 
@@ -1376,7 +1355,7 @@ public class PlotSquared {
             throwable.printStackTrace();
         }
         Settings.save(configFile);
-        config = YamlConfiguration.loadConfiguration(configFile);
+        config = YamlConfiguration.loadRequired(configFile);
     }
 
     /**
@@ -1393,10 +1372,22 @@ public class PlotSquared {
         }
         try {
             this.worldsFile = new File(folder, "worlds.yml");
-            if (!this.worldsFile.exists() && !this.worldsFile.createNewFile()) {
-                LOGGER.error("Could not create the worlds file. Please create 'worlds.yml' manually");
+            if (!this.worldsFile.exists()) {
+                try (InputStream defaults = PlotSquared.class.getResourceAsStream("/defaults/worlds.yml")) {
+                    if (defaults == null) {
+                        throw new IOException("Missing bundled defaults/worlds.yml");
+                    }
+                    Files.copy(defaults, this.worldsFile.toPath());
+                }
             }
-            this.worldConfiguration = YamlConfiguration.loadConfiguration(this.worldsFile);
+            YamlConfiguration candidate = YamlConfiguration.loadRequired(this.worldsFile);
+            ConfigurationSection configuredWorlds = candidate.getConfigurationSection("worlds");
+            if (candidate.contains("worlds") && (configuredWorlds == null
+                    || configuredWorlds.getKeys(false).stream().anyMatch(key -> !configuredWorlds.isConfigurationSection(key)))) {
+                LOGGER.error("Invalid worlds.yml. Expected a mapping of world names to configuration sections.");
+                return false;
+            }
+            this.worldConfiguration = candidate;
 
             if (this.worldConfiguration.contains("worlds")) {
                 if (!this.worldConfiguration.contains("configuration_version") || (
@@ -1427,28 +1418,30 @@ public class PlotSquared {
             } else {
                 this.worldConfiguration.set("configuration_version", LegacyConverter.CONFIGURATION_VERSION);
             }
-        } catch (IOException ignored) {
-            LOGGER.error("Failed to save worlds.yml");
+        } catch (IOException e) {
+            LOGGER.error("Failed to initialize worlds.yml", e);
+            return false;
         }
         try {
             this.configFile = new File(folder, "settings.yml");
             if (!this.configFile.exists() && !this.configFile.createNewFile()) {
                 LOGGER.error("Could not create the settings file. Please create 'settings.yml' manually");
             }
-            this.config = YamlConfiguration.loadConfiguration(this.configFile);
+            this.config = YamlConfiguration.loadRequired(this.configFile);
             setupConfig();
-        } catch (IOException ignored) {
-            LOGGER.error("Failed to save settings.yml");
+        } catch (IOException e) {
+            LOGGER.error("Failed to initialize settings.yml", e);
+            return false;
         }
         try {
             this.storageFile = new File(folder, "storage.yml");
             if (!this.storageFile.exists() && !this.storageFile.createNewFile()) {
                 LOGGER.error("Could not create the storage settings file. Please create 'storage.yml' manually");
             }
-            YamlConfiguration.loadConfiguration(this.storageFile);
             setupStorage();
-        } catch (IOException ignored) {
-            LOGGER.error("Failed to save storage.yml");
+        } catch (IOException e) {
+            LOGGER.error("Failed to initialize storage.yml", e);
+            return false;
         }
         return true;
     }
@@ -1468,8 +1461,6 @@ public class PlotSquared {
      */
     private void setupStorage() {
         Storage.load(storageFile);
-        Storage.save(storageFile);
-        YamlConfiguration.loadConfiguration(storageFile);
     }
 
     /**

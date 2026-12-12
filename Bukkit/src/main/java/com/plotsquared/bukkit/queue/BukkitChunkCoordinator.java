@@ -21,7 +21,6 @@ package com.plotsquared.bukkit.queue;
 import com.google.inject.Inject;
 import com.google.inject.assistedinject.Assisted;
 import com.plotsquared.bukkit.BukkitPlatform;
-import com.plotsquared.bukkit.util.PaperSupport;
 import com.plotsquared.core.PlotSquared;
 import com.plotsquared.core.queue.ChunkCoordinator;
 import com.plotsquared.core.queue.subscriber.ProgressSubscriber;
@@ -39,9 +38,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -65,6 +66,7 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
 
     private final Queue<BlockVector2> requestedChunks;
     private final Queue<Chunk> availableChunks;
+    private final Set<BlockVector2> retriedChunks = new HashSet<>();
     private final long maxIterationTime;
     private final Plugin plugin;
     private final Consumer<BlockVector2> chunkConsumer;
@@ -116,7 +118,14 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
 
     @Override
     public void start() {
-        if (!forceSync) {
+        if (requestedChunks.isEmpty()) {
+            // Preserve the async boundary so an empty road batch cannot recurse into the next one.
+            if (forceSync) {
+                finish();
+            } else {
+                TaskManager.runTaskLater(this::finish, TaskTime.ticks(1));
+            }
+        } else if (!forceSync) {
             // Request initial batch
             this.requestBatch();
             // Wait until next tick to give the chunks a chance to be loaded
@@ -124,7 +133,10 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
         } else {
             try {
                 while (!shouldCancel && !requestedChunks.isEmpty()) {
-                    chunkConsumer.accept(requestedChunks.poll());
+                    BlockVector2 chunk = requestedChunks.poll();
+                    if (shouldGen || bukkitWorld.isChunkGenerated(chunk.getX(), chunk.getZ())) {
+                        chunkConsumer.accept(chunk);
+                    }
                 }
             } catch (Throwable t) {
                 throwableConsumer.accept(t);
@@ -140,6 +152,10 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
     }
 
     private void finish() {
+        if (finished) return;
+        finished = true;
+        expectedSize.set(0);
+        if (task != null) task.cancel();
         try {
             this.whenDone.run();
         } catch (final Throwable throwable) {
@@ -148,21 +164,17 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
             for (final ProgressSubscriber subscriber : this.progressSubscribers) {
                 subscriber.notifyEnd();
             }
-            if (task != null) {
-                task.cancel();
-            }
-            finished = true;
+
         }
     }
 
     @Override
     public void run() {
+        if (finished) return;
         if (shouldCancel) {
-            if (unloadAfter) {
-                Chunk chunk;
-                while ((chunk = availableChunks.poll()) != null) {
-                    freeChunk(chunk);
-                }
+            Chunk chunk;
+            while ((chunk = availableChunks.poll()) != null) {
+                freeChunk(chunk);
             }
             finish();
             return;
@@ -224,30 +236,40 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
         for (int i = 0; i < this.batchSize && this.requestedChunks.peek() != null; i++) {
             final BlockVector2 chunk = this.requestedChunks.poll();
             loadingChunks.incrementAndGet();
-            PaperSupport
-                    .getChunkAtAsync(this.bukkitWorld, chunk.getX(), chunk.getZ(), shouldGen, true)
-                    .orTimeout(10L, TimeUnit.SECONDS)
-                    .whenComplete((chunkObject, throwable) -> {
-                        loadingChunks.decrementAndGet();
-                        if (throwable != null) {
-                            if (throwable instanceof TimeoutException) {
-                                LOGGER.warn("Timed out awaiting chunk load {}", chunk);
-                                this.requestedChunks.offer(chunk);
+            try {
+                this.bukkitWorld.getChunkAtAsync(chunk.getX(), chunk.getZ(), shouldGen, true)
+                        .copy().orTimeout(10L, TimeUnit.SECONDS)
+                        .whenComplete((loaded, failure) -> {
+                            // Keep the load outstanding until the main thread has queued the chunk.
+                            Runnable complete = () -> completeLoad(chunk, loaded, failure);
+                            if (PlotSquared.get().isMainThread(Thread.currentThread())) {
+                                complete.run();
                             } else {
-                                LOGGER.error("Failed to load chunk {}", chunk, throwable);
-                                // We want one less because this couldn't be processed
-                                this.expectedSize.decrementAndGet();
+                                TaskManager.runTask(complete);
                             }
-                        } else if (chunkObject == null) {
-                            if (shouldGen) {
-                                LOGGER.error("Null chunk returned for chunk at {}", chunk);
-                            }
-                        } else if (PlotSquared.get().isMainThread(Thread.currentThread())) {
-                            this.processChunk(chunkObject);
-                        } else {
-                            TaskManager.runTask(() -> this.processChunk(chunkObject));
-                        }
-                    });
+                        });
+            } catch (RuntimeException failure) {
+                completeLoad(chunk, null, failure);
+            }
+        }
+    }
+
+    private void completeLoad(BlockVector2 chunk, Chunk loaded, Throwable failure) {
+        try {
+            if (finished || shouldCancel) return;
+            if (failure instanceof TimeoutException && retriedChunks.add(chunk)) {
+                LOGGER.warn("Timed out awaiting chunk load {}", chunk);
+                requestedChunks.offer(chunk);
+            } else if (failure != null || loaded == null) {
+                expectedSize.decrementAndGet();
+                if (failure != null || shouldGen) {
+                    LOGGER.error("Failed to load chunk {}", chunk, failure);
+                }
+            } else {
+                processChunk(loaded);
+            }
+        } finally {
+            loadingChunks.decrementAndGet();
         }
     }
 
@@ -268,10 +290,9 @@ public final class BukkitChunkCoordinator extends ChunkCoordinator {
      * Once a chunk has been used, free it up for unload by removing the plugin ticket
      */
     private void freeChunk(final @NonNull Chunk chunk) {
-        if (!chunk.isLoaded()) {
-            throw new IllegalArgumentException(String.format("Chunk %d;%d is is not loaded", chunk.getX(), chunk.getZ()));
+        if (chunk.isLoaded()) {
+            chunk.removePluginChunkTicket(this.plugin);
         }
-        chunk.removePluginChunkTicket(this.plugin);
     }
 
     @Override

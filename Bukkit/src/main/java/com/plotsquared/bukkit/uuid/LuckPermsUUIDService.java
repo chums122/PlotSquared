@@ -23,40 +23,51 @@ import com.plotsquared.core.uuid.UUIDService;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.model.user.UserManager;
 import org.bukkit.Bukkit;
-import org.bukkit.plugin.RegisteredServiceProvider;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 
 /**
  * UUID service that uses the LuckPerms API
  */
 public class LuckPermsUUIDService implements UUIDService {
 
-    private final LuckPerms luckPerms;
+    private final Supplier<UserManager> provider;
 
     public LuckPermsUUIDService() {
-        final RegisteredServiceProvider<LuckPerms> provider = Bukkit.getServicesManager().getRegistration(LuckPerms.class);
-        if (provider != null) {
-            this.luckPerms = provider.getProvider();
-        } else {
-            throw new IllegalStateException("LuckPerms not available");
-        }
+        // The service may register after this STARTUP plugin or be unavailable during a reload.
+        this(() -> {
+            LuckPerms api = Bukkit.getServicesManager().load(LuckPerms.class);
+            return api == null ? null : api.getUserManager();
+        });
+    }
+
+    LuckPermsUUIDService(Supplier<UserManager> provider) {
+        this.provider = provider;
     }
 
     @Override
     public @NonNull List<UUIDMapping> getNames(final @NonNull List<UUID> uuids) {
         final List<UUIDMapping> mappings = new ArrayList<>(uuids.size());
-        final UserManager userManager = this.luckPerms.getUserManager();
+        final UserManager userManager = provider.get();
+        if (userManager == null) {
+            return mappings;
+        }
         for (final UUID uuid : uuids) {
             try {
                 final String username = userManager.lookupUsername(uuid).get();
                 if (username != null) {
                     mappings.add(new UUIDMapping(uuid, username));
                 }
-            } catch (final Exception ignored) {
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new java.util.concurrent.CancellationException("LuckPerms lookup interrupted");
+            } catch (ExecutionException | RuntimeException ignored) {
+                // Leave the request unresolved so the next service can try it.
             }
         }
         return mappings;
@@ -65,14 +76,21 @@ public class LuckPermsUUIDService implements UUIDService {
     @Override
     public @NonNull List<UUIDMapping> getUUIDs(final @NonNull List<String> usernames) {
         final List<UUIDMapping> mappings = new ArrayList<>(usernames.size());
-        final UserManager userManager = this.luckPerms.getUserManager();
+        final UserManager userManager = provider.get();
+        if (userManager == null) {
+            return mappings;
+        }
         for (final String username : usernames) {
             try {
                 final UUID uuid = userManager.lookupUniqueId(username).get();
-                if (username != null) {
+                if (uuid != null) {
                     mappings.add(new UUIDMapping(uuid, username));
                 }
-            } catch (final Exception ignored) {
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new java.util.concurrent.CancellationException("LuckPerms lookup interrupted");
+            } catch (ExecutionException | RuntimeException ignored) {
+                // Leave the request unresolved so the next service can try it.
             }
         }
         return mappings;

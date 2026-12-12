@@ -23,7 +23,6 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.plotsquared.core.configuration.caption.CaptionMap;
 import com.plotsquared.core.configuration.caption.LocalizedCaptionMap;
-import com.plotsquared.core.configuration.caption.PerUserLocaleCaptionMap;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -38,16 +37,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * This class handles loading and updating of message files.
@@ -159,32 +155,6 @@ public final class CaptionLoader {
             LOGGER.info("Saved {} with new content", file.getFileName());
         } catch (final IOException e) {
             LOGGER.error("Failed to save caption file '{}'", file.getFileName().toString(), e);
-        }
-    }
-
-    /**
-     * Load all message files in the given directory into a new CaptionMap.
-     *
-     * @param directory The directory to load files from
-     * @return A new CaptionMap containing the loaded messages
-     * @throws IOException if the files in the given path can't be listed
-     * @see Files#list(Path)
-     * @see #loadSingle(Path)
-     */
-    public @NonNull CaptionMap loadAll(final @NonNull Path directory) throws IOException {
-        final Map<Locale, CaptionMap> localeMaps = new HashMap<>();
-        try (final Stream<Path> files = Files.list(directory)) {
-            final List<Path> captionFiles = files.filter(Files::isRegularFile).toList();
-            for (Path file : captionFiles) {
-                try {
-                    final CaptionMap localeMap = loadSingle(file);
-                    localeMaps.put(localeMap.getLocale(), localeMap);
-                } catch (Exception e) {
-                    LOGGER.error("Failed to load language file '{}'", file.getFileName().toString(), e);
-                }
-            }
-            LOGGER.info("Loaded {} message files. Loaded Languages: {}", localeMaps.size(), localeMaps.keySet());
-            return new PerUserLocaleCaptionMap(localeMaps);
         }
     }
 

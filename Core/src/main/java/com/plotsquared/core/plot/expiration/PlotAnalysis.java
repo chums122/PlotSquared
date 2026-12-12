@@ -30,19 +30,21 @@ import com.plotsquared.core.util.task.TaskManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.io.File;
 import java.lang.reflect.Array;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 public class PlotAnalysis {
 
     private static final Logger LOGGER = LogManager.getLogger("PlotSquared/" + PlotAnalysis.class.getSimpleName());
 
-    public static boolean running = false;
+    public static volatile boolean running = false;
     public int changes;
     public int faces;
     public int data;
@@ -53,11 +55,10 @@ public class PlotAnalysis {
     public int data_sd;
     public int air_sd;
     public int variety_sd;
-    private int complexity;
 
     public static PlotAnalysis getAnalysis(Plot plot, Settings.Auto_Clear settings) {
         final List<Integer> values = plot.getFlag(AnalysisFlag.class);
-        if (!values.isEmpty()) {
+        if (values.size() >= 10) {
             PlotAnalysis analysis = new PlotAnalysis();
             analysis.changes = values.get(0); // 2126
             analysis.faces = values.get(1); // 90
@@ -71,7 +72,6 @@ public class PlotAnalysis {
             analysis.air_sd = values.get(8); // 18909
             analysis.variety_sd = values.get(9); // 263
 
-            analysis.complexity = settings != null ? analysis.getComplexity(settings) : 0;
             return analysis;
         }
         return null;
@@ -88,7 +88,7 @@ public class PlotAnalysis {
      * @param whenDone  task to run when done
      * @param threshold threshold
      */
-    public static void calcOptimalModifiers(final Runnable whenDone, final double threshold) {
+    public static synchronized void calcOptimalModifiers(final Runnable whenDone, final double threshold) {
         if (running) {
             LOGGER.info("Calibration task already in progress!");
             return;
@@ -97,32 +97,26 @@ public class PlotAnalysis {
             LOGGER.info("Invalid threshold provided! (Cannot be 0 or 100 as then there's no point in calibrating)");
             return;
         }
-        running = true;
         final List<Plot> plots = PlotQuery.newQuery().allPlots().asList();
-        TaskManager.runTaskAsync(new Runnable() {
-            @Override
-            public void run() {
-                Iterator<Plot> iterator = plots.iterator();
-                LOGGER.info("- Reducing {} plots to those with sufficient data", plots.size());
-                while (iterator.hasNext()) {
-                    Plot plot = iterator.next();
-                    if (plot.getSettings().getRatings() == null || plot.getSettings().getRatings()
-                            .isEmpty()) {
-                        iterator.remove();
-                    } else {
-                        plot.addRunning();
+        running = true;
+        TaskManager.runTaskAsync(() -> {
+            List<Plot> locked = new ArrayList<>();
+            try {
+                if (!Settings.Enabled_Components.RATING_CACHE) {
+                    for (Plot plot : plots) {
+                        plot.loadRatings();
                     }
                 }
-
+                plots.removeIf(plot -> plot.getSettings().getRatings() == null
+                        || plot.getSettings().getRatings().isEmpty());
                 if (plots.size() < 3) {
-                    LOGGER.info("Calibration cancelled due to insufficient comparison data, please try again later");
-                    running = false;
-                    for (Plot plot : plots) {
-                        plot.removeRunning();
-                    }
+                    LOGGER.info("Calibration requires at least three rated plots");
                     return;
                 }
-                LOGGER.info("- Analyzing plot contents (this may take a while)");
+                for (Plot plot : plots) {
+                    plot.addRunning();
+                    locked.add(plot);
+                }
 
                 int[] changes = new int[plots.size()];
                 int[] faces = new int[plots.size()];
@@ -138,76 +132,30 @@ public class PlotAnalysis {
 
                 final int[] ratings = new int[plots.size()];
 
-                final AtomicInteger mi = new AtomicInteger(0);
-
-                Thread ratingAnalysis = new Thread(() -> {
-                    for (; mi.intValue() < plots.size(); mi.incrementAndGet()) {
-                        int i = mi.intValue();
-                        Plot plot = plots.get(i);
-                        ratings[i] = (int) (
-                                (plot.getAverageRating() + plot.getSettings().getRatings().size())
-                                        * 100);
-                        LOGGER.info(" | {} (rating) {}", plot, ratings[i]);
-
-                    }
-                });
-                ratingAnalysis.start();
-
-                ArrayDeque<Plot> plotsQueue = new ArrayDeque<>(plots);
-                while (true) {
-                    final Plot queuePlot = plotsQueue.poll();
-                    if (queuePlot == null) {
-                        break;
-                    }
-                    LOGGER.info(" | {}", queuePlot);
-
-                    final Object lock = new Object();
-                    TaskManager.runTask(new Runnable() {
-                        @Override
-                        public void run() {
-                            analyzePlot(queuePlot, new RunnableVal<>() {
-                                @Override
-                                public void run(PlotAnalysis value) {
-                                    try {
-                                        synchronized (this) {
-                                            wait(10000);
-                                        }
-                                    } catch (InterruptedException e) {
-                                        e.printStackTrace();
-                                    }
-                                    synchronized (lock) {
-                                        queuePlot.removeRunning();
-                                        lock.notify();
-                                    }
-                                }
-                            });
-                        }
-                    });
-                    try {
-                        synchronized (lock) {
-                            lock.wait();
-                        }
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
-                    }
-                }
-
-                LOGGER.info("- Waiting on plot rating thread: {}%", mi.intValue() * 100 / plots.size());
-
-                try {
-                    ratingAnalysis.join();
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-
-                LOGGER.info("- Processing and grouping single plot analysis for bulk processing");
-
+                // Wait on the worker only. The analysis callback can run on the server thread.
+                PlotAnalysis[] samples = new PlotAnalysis[plots.size()];
                 for (int i = 0; i < plots.size(); i++) {
                     Plot plot = plots.get(i);
-                    LOGGER.info("| {}", plot);
-
-                    PlotAnalysis analysis = plot.getComplexity(null);
-
+                    ratings[i] = (int) ((plot.getAverageRating() + plot.getSettings().getRatings().size()) * 100);
+                    CompletableFuture<PlotAnalysis> result = new CompletableFuture<>();
+                    TaskManager.runTask(() -> {
+                        try {
+                            analyzePlot(plot, new RunnableVal<>() {
+                                @Override
+                                public void run(PlotAnalysis value) {
+                                    result.complete(value);
+                                }
+                            });
+                        } catch (RuntimeException failure) {
+                            result.completeExceptionally(failure);
+                        }
+                    });
+                    PlotAnalysis analysis = result.get(5, TimeUnit.MINUTES);
+                    if (analysis == null) {
+                        LOGGER.warn("Calibration cancelled because analysis failed for {}", plot);
+                        return;
+                    }
+                    samples[i] = analysis;
                     changes[i] = analysis.changes;
                     faces[i] = analysis.faces;
                     data[i] = analysis.data;
@@ -236,175 +184,92 @@ public class PlotAnalysis {
 
                 Settings.Auto_Clear settings = new Settings.Auto_Clear();
 
-                int[] rankChanges = rank(changes);
-                int[] sdChanges = getSD(rankChanges, rankRatings);
-                int[] varianceChanges = square(sdChanges);
-                int sumChanges = sum(varianceChanges);
-                double factorChanges = getCC(n, sumChanges);
-                settings.CALIBRATION.CHANGES = factorChanges == 1 ?
-                        0 :
-                        (int) (factorChanges * 1000 / MathMan.getMean(changes));
-
-                LOGGER.info("- | changes {}", factorChanges);
-
-                int[] rankFaces = rank(faces);
-                int[] sdFaces = getSD(rankFaces, rankRatings);
-                int[] varianceFaces = square(sdFaces);
-                int sumFaces = sum(varianceFaces);
-                double factorFaces = getCC(n, sumFaces);
-                settings.CALIBRATION.FACES =
-                        factorFaces == 1 ? 0 : (int) (factorFaces * 1000 / MathMan.getMean(faces));
-
-                LOGGER.info("- | faces {}", factorFaces);
-
-                int[] rankData = rank(data);
-                int[] sdData = getSD(rankData, rankRatings);
-                int[] variance_data = square(sdData);
-                int sum_data = sum(variance_data);
-                double factor_data = getCC(n, sum_data);
-                settings.CALIBRATION.DATA =
-                        factor_data == 1 ? 0 : (int) (factor_data * 1000 / MathMan.getMean(data));
-
-                LOGGER.info("- | data {}", factor_data);
-
-                int[] rank_air = rank(air);
-                int[] sd_air = getSD(rank_air, rankRatings);
-                int[] variance_air = square(sd_air);
-                int sum_air = sum(variance_air);
-                double factor_air = getCC(n, sum_air);
-                settings.CALIBRATION.AIR =
-                        factor_air == 1 ? 0 : (int) (factor_air * 1000 / MathMan.getMean(air));
-
-                LOGGER.info("- | air {}", factor_air);
-
-
-                int[] rank_variety = rank(variety);
-                int[] sd_variety = getSD(rank_variety, rankRatings);
-                int[] variance_variety = square(sd_variety);
-                int sum_variety = sum(variance_variety);
-                double factor_variety = getCC(n, sum_variety);
-                settings.CALIBRATION.VARIETY = factor_variety == 1 ?
-                        0 :
-                        (int) (factor_variety * 1000 / MathMan.getMean(variety));
-
-                LOGGER.info("- | variety {}", factor_variety);
-
-                int[] rank_changes_sd = rank(changes_sd);
-                int[] sd_changes_sd = getSD(rank_changes_sd, rankRatings);
-                int[] variance_changes_sd = square(sd_changes_sd);
-                int sum_changes_sd = sum(variance_changes_sd);
-                double factor_changes_sd = getCC(n, sum_changes_sd);
-                settings.CALIBRATION.CHANGES_SD = factor_changes_sd == 1 ?
-                        0 :
-                        (int) (factor_changes_sd * 1000 / MathMan.getMean(changes_sd));
-
-                LOGGER.info("- | changed_sd {}", factor_changes_sd);
-
-                int[] rank_faces_sd = rank(faces_sd);
-                int[] sd_faces_sd = getSD(rank_faces_sd, rankRatings);
-                int[] variance_faces_sd = square(sd_faces_sd);
-                int sum_faces_sd = sum(variance_faces_sd);
-                double factor_faces_sd = getCC(n, sum_faces_sd);
-                settings.CALIBRATION.FACES_SD = factor_faces_sd == 1 ?
-                        0 :
-                        (int) (factor_faces_sd * 1000 / MathMan.getMean(faces_sd));
-
-                LOGGER.info("- | faced_sd {}", factor_faces_sd);
-
-                int[] rank_data_sd = rank(data_sd);
-                int[] sd_data_sd = getSD(rank_data_sd, rankRatings);
-                int[] variance_data_sd = square(sd_data_sd);
-                int sum_data_sd = sum(variance_data_sd);
-                double factor_data_sd = getCC(n, sum_data_sd);
-                settings.CALIBRATION.DATA_SD = factor_data_sd == 1 ?
-                        0 :
-                        (int) (factor_data_sd * 1000 / MathMan.getMean(data_sd));
-
-                LOGGER.info("- | data_sd {}", factor_data_sd);
-
-                int[] rank_air_sd = rank(air_sd);
-                int[] sd_air_sd = getSD(rank_air_sd, rankRatings);
-                int[] variance_air_sd = square(sd_air_sd);
-                int sum_air_sd = sum(variance_air_sd);
-                double factor_air_sd = getCC(n, sum_air_sd);
-                settings.CALIBRATION.AIR_SD =
-                        factor_air_sd == 1 ? 0 : (int) (factor_air_sd * 1000 / MathMan.getMean(air_sd));
-
-                LOGGER.info("- | air_sd {}", factor_air_sd);
-
-                int[] rank_variety_sd = rank(variety_sd);
-                int[] sd_variety_sd = getSD(rank_variety_sd, rankRatings);
-                int[] variance_variety_sd = square(sd_variety_sd);
-                int sum_variety_sd = sum(variance_variety_sd);
-                double factor_variety_sd = getCC(n, sum_variety_sd);
-                settings.CALIBRATION.VARIETY_SD = factor_variety_sd == 1 ?
-                        0 :
-                        (int) (factor_variety_sd * 1000 / MathMan.getMean(variety_sd));
-
-                LOGGER.info("- | variety_sd {}", factor_variety_sd);
+                settings.CALIBRATION.CHANGES = weight(changes, rankRatings);
+                settings.CALIBRATION.FACES = weight(faces, rankRatings);
+                settings.CALIBRATION.DATA = weight(data, rankRatings);
+                settings.CALIBRATION.AIR = weight(air, rankRatings);
+                settings.CALIBRATION.VARIETY = weight(variety, rankRatings);
+                settings.CALIBRATION.CHANGES_SD = weight(changes_sd, rankRatings);
+                settings.CALIBRATION.FACES_SD = weight(faces_sd, rankRatings);
+                settings.CALIBRATION.DATA_SD = weight(data_sd, rankRatings);
+                settings.CALIBRATION.AIR_SD = weight(air_sd, rankRatings);
+                settings.CALIBRATION.VARIETY_SD = weight(variety_sd, rankRatings);
 
                 int[] complexity = new int[n];
 
                 LOGGER.info("Calculating threshold");
 
-                int max = 0;
-                int min = 0;
                 for (int i = 0; i < n; i++) {
-                    Plot plot = plots.get(i);
-                    PlotAnalysis analysis = plot.getComplexity(settings);
-                    complexity[i] = analysis.complexity;
-                    if (analysis.complexity < min) {
-                        min = analysis.complexity;
-                    } else if (analysis.complexity > max) {
-                        max = analysis.complexity;
-                    }
+                    complexity[i] = samples[i].getComplexity(settings);
                 }
-                int optimalComplexity = Integer.MAX_VALUE;
-                if (min > 0 && max < 102400) { // If low size, use my fast ranking algorithm
-                    int[] rankComplexity = rank(complexity, max + 1);
-                    for (int i = 0; i < n; i++) {
-                        if (rankComplexity[i] == optimalIndex) {
-                            optimalComplexity = complexity[i];
-                            break;
-                        }
-                    }
-                    logln("Complexity: ");
-                    logln(rankComplexity);
-                    logln("Ratings: ");
-                    logln(rankRatings);
-                    logln("Correlation: ");
-                    logln(getCC(n, sum(square(getSD(rankComplexity, rankRatings)))));
-                    if (optimalComplexity == Integer.MAX_VALUE) {
-                        LOGGER.info("Insufficient data to determine correlation! {} | {}",
-                                optimalIndex, n
-                        );
-                        running = false;
-                        for (Plot plot : plots) {
-                            plot.removeRunning();
-                        }
-                        return;
-                    }
-                } else { // Use the fast radix sort algorithm
-                    int[] sorted = complexity.clone();
-                    sort(sorted);
-                    logln("Complexity: ");
-                    logln(complexity);
-                    logln("Ratings: ");
-                    logln(rankRatings);
-                }
+                Arrays.sort(complexity);
+                settings.THRESHOLD = complexity[n - 1 - optimalIndex];
 
-                // Save calibration
-                LOGGER.info("Saving calibration");
-                Settings.AUTO_CLEAR.put("auto-calibrated", settings);
-                Settings.save(PlotSquared.get().getWorldsFile());
-                running = false;
-                for (Plot plot : plots) {
-                    plot.removeRunning();
+                if (settings.THRESHOLD <= 0) {
+                    LOGGER.warn("Insufficient plot variation for a positive expiry threshold. Settings unchanged.");
+                    return;
                 }
-                LOGGER.info("Done!");
-                whenDone.run();
+                TaskManager.runTask(() -> {
+                    saveCalibration(PlotSquared.get().getConfigFile(), settings);
+                    whenDone.run();
+                });
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+                LOGGER.error("Plot calibration failed", failure);
+            } finally {
+                locked.forEach(Plot::removeRunning);
+                running = false;
             }
         });
+    }
+
+    static void saveCalibration(File file, Settings.Auto_Clear result) {
+        if (!file.getName().equals("settings.yml")) {
+            throw new IllegalArgumentException("Calibration can only be saved to settings.yml");
+        }
+        // A nonpositive threshold disables analysis entirely and can expire every inactive claim.
+        if (result.THRESHOLD <= 0) {
+            throw new IllegalArgumentException("Calibration requires a positive threshold");
+        }
+        var previous = Settings.AUTO_CLEAR.get("auto-calibrated");
+        if (previous != null) {
+            result.CONFIRMATION = previous.CONFIRMATION;
+            result.DAYS = previous.DAYS;
+            result.DELETE_IF_OWNER_IS_UNKNOWN = previous.DELETE_IF_OWNER_IS_UNKNOWN;
+            result.REQUIRED_PLOTS = previous.REQUIRED_PLOTS;
+            result.SKIP_ACCOUNT_AGE_DAYS = previous.SKIP_ACCOUNT_AGE_DAYS;
+            result.WORLDS = new ArrayList<>(previous.WORLDS);
+        }
+        Settings.AUTO_CLEAR.put("auto-calibrated", result);
+        try {
+            Settings.save(file);
+        } catch (RuntimeException failure) {
+            Settings.AUTO_CLEAR.getInstances().remove(result);
+            if (previous != null) {
+                Settings.AUTO_CLEAR.put("auto-calibrated", previous);
+            }
+            throw failure;
+        }
+    }
+
+    private static int weight(int[] values, int[] ratingRanks) {
+        double mean = MathMan.getMean(values);
+        if (mean == 0) {
+            return 0;
+        }
+        if (Arrays.stream(values).allMatch(value -> value == values[0])) {
+            return 0;
+        }
+        int[] ranks = rank(values);
+        double squaredDistance = 0;
+        for (int i = 0; i < values.length; i++) {
+            double delta = ranks[i] - ratingRanks[i];
+            squaredDistance += delta * delta;
+        }
+        double n = values.length;
+        double factor = 1 - 6 * squaredDistance / (n * (n * n - 1));
+        return (int) (factor * 1000 / mean);
     }
 
     public static void logln(Object obj) {
@@ -441,7 +306,7 @@ public class PlotAnalysis {
      * @return result
      */
     public static double getCC(int n, int sum) {
-        return 1 - 6 * (double) sum / (n * (n * n - 1));
+        return 1 - 6 * (double) sum / (n * ((double) n * n - 1));
     }
 
     /**
@@ -505,6 +370,17 @@ public class PlotAnalysis {
      * @return result
      */
     public static int[] rank(int[] input) {
+        // A 256 x 256 plot can exceed the counting sort range.
+        if (Arrays.stream(input).anyMatch(value -> value < 0 || value >= 102400)) {
+            Integer[] indices = new Integer[input.length];
+            Arrays.setAll(indices, i -> i);
+            Arrays.sort(indices, java.util.Comparator.comparingInt(i -> input[i]));
+            int[] ranks = new int[input.length];
+            for (int i = 0; i < indices.length; i++) {
+                ranks[indices[i]] = input.length - i;
+            }
+            return ranks;
+        }
         return rank(input, 102400);
     }
 
@@ -589,15 +465,13 @@ public class PlotAnalysis {
 
     public int getComplexity(Settings.Auto_Clear settings) {
         Settings.Auto_Clear.CALIBRATION modifiers = settings.CALIBRATION;
-        if (this.complexity != 0) {
-            return this.complexity;
-        }
-        this.complexity = this.changes * modifiers.CHANGES + this.faces * modifiers.FACES
-                + this.data * modifiers.DATA + this.air * modifiers.AIR
-                + this.variety * modifiers.VARIETY + this.changes_sd * modifiers.CHANGES_SD
-                + this.faces_sd * modifiers.FACES_SD + this.data_sd * modifiers.DATA_SD
-                + this.air_sd * modifiers.AIR_SD + this.variety_sd * modifiers.VARIETY_SD;
-        return this.complexity;
+        // One analysis may be evaluated against several independently calibrated tasks.
+        double score = (double) changes * modifiers.CHANGES + (double) faces * modifiers.FACES
+                + (double) data * modifiers.DATA + (double) air * modifiers.AIR
+                + (double) variety * modifiers.VARIETY + (double) changes_sd * modifiers.CHANGES_SD
+                + (double) faces_sd * modifiers.FACES_SD + (double) data_sd * modifiers.DATA_SD
+                + (double) air_sd * modifiers.AIR_SD + (double) variety_sd * modifiers.VARIETY_SD;
+        return (int) score;
     }
 
 }

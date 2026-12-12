@@ -24,6 +24,11 @@ import org.junit.jupiter.api.Test;
 class AutoGrantTest {
 
     @Test
+    void excessFreeSlotsDoNotIncreaseGrants() {
+        Assertions.assertEquals(3, Auto.remainingGrants(3, 8, 1));
+    }
+
+    @Test
     void oneGrantAtLimitIsUsedUp() {
         Assertions.assertEquals(0, Auto.remainingGrants(1, 0, 1), "a single grant used for a single plot at the limit must leave no grants");
     }

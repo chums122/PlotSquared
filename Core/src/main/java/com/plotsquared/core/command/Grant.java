@@ -92,6 +92,12 @@ public class Grant extends Command {
                         final UUID uuid = uuids.iterator().next();
                         PlotPlayer<?> pp = PlotSquared.platform().playerManager().getPlayerIfExists(uuid);
                         if (pp != null) {
+                            try (var pending = pp.accessTemporaryMetaData(PlayerMetaDataKeys.TEMPORARY_AUTO)) {
+                                if (pending.get().orElse(false)) {
+                                    player.sendMessage(TranslatableCaption.of("grants.claim_pending"));
+                                    return;
+                                }
+                            }
                             try (final MetaDataAccess<Integer> access = pp.accessPersistentMetaData(
                                     PlayerMetaDataKeys.PERSISTENT_GRANTED_PLOTS)) {
                                 if (args[0].equalsIgnoreCase("check")) {

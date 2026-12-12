@@ -1,68 +1,170 @@
-<p align="center">
-    <img src="https://raw.githubusercontent.com/IntellectualSites/Assets/main/plugins/PlotSquared/PlotSquared.svg" width="250">
-</p>
+# PlotSquared for SparkParks Creative
 
----
+This fork of IntellectualSites PlotSquared targets Paper 26.3 and Java 25.
+Core and Bukkit are separate Maven modules. Deploy the packaged Bukkit JAR.
 
-PlotSquared is a land and world management plugin for Minecraft.
-It includes several highly configurable world generators.
-You can create plots of land in existing worlds using plot clusters, or you can have a full world of plots.
+## Building for Paper 26.3
 
-For the end user, PlotSquared is packed with a tonne of cool features.
-It allows you to merge plots, and build together with your friends.
-You can also change a lot of plot specific settings in the form of
-flags. Such as: weather, time, game modes, pvp status.
+Run `mvn clean verify` at the repository root with JDK 25 and Maven 3.9 or newer.
+Install `Bukkit/target/plotsquared-bukkit-7.6.2-SNAPSHOT.jar` alongside WorldEdit or FAWE.
+The `original-*` jar contains only the Bukkit adapter.
 
-Whilst we provide a whole load of unique features, the biggest focus
-is to provide a lag-free and smooth experience.
+The build resolves the Paper 26.3 API range. To test a specific API locally, pass
+`-Dpaper.version=<version>` to Maven.
 
+## Creative setup
 
-<p align="center">
-    <a href="https://bstats.org/plugin/bukkit/PlotSquared" title="PlotSquared on bStats">
-        <img src="https://bstats.org/signatures/bukkit/PlotSquared.svg" />
-    </a>
-</p>
+The files below live under `plugins/PlotSquared/config/`. New installations
+receive the Creative defaults. Existing world files are preserved.
 
-## Links
+- `worlds.yml` defines one world named `creative` with 256-block plots,
+  7-block roads, a floor at Y 62 and 256 blocks of travel beyond the claim
+  boundary. Set `level-name=creative` in `server.properties` and configure
+  the generator in `bukkit.yml` before first generation.
+- `settings.yml` controls features, limits, backups, UUID services and
+  expiry. Automatic expiry and database purging default to off.
+- `storage.yml` selects the database. Supply credentials on the server only.
 
-* [Download](https://www.spigotmc.org/resources/77506/)
-* [Discord](https://discord.gg/intellectualsites)
-* [Wiki](https://intellectualsites.gitbook.io/plotsquared/)
-* [Issues](https://github.com/IntellectualSites/PlotSquared/issues)
-* [Translations](https://intellectualsites.crowdin.com/plotsquared/)
-* [Contributing](https://github.com/IntellectualSites/.github/blob/main/CONTRIBUTING.md)
+```yaml
+# bukkit.yml
+worlds:
+  creative:
+    generator: PlotSquared
+```
 
-### Developer Resources
+CreativeManager handles `/plot` and `/plots` by default. For standalone
+operation set `enabled-components.commands` to `true` and restart.
+Keep plot dimensions and the generator consistent with any existing builds.
 
-* [API Documentation](https://intellectualsites.gitbook.io/plotsquared/api/api-documentation)
-* [Event API](https://intellectualsites.gitbook.io/plotsquared/api/event-api)
-* [Flag API](https://intellectualsites.gitbook.io/plotsquared/api/flag-api)
+## Plot storage
 
-# Official Addons
+Configure `plugins/PlotSquared/config/storage.yml` before enabling plot worlds.
+The Bukkit jar includes HikariCP and both JDBC drivers. Use a dedicated database or a unique table prefix in a shared database.
+Grant access to create tables, indexes and foreign keys.
+New configurations default to PostgreSQL. Replace the example password.
 
-* [Plot2Dynmap](http://www.spigotmc.org/resources/plot2dynmap.1292/)
-* [HoloPlots](https://www.spigotmc.org/resources/holoplots.4880/)
-* [PlotHider](https://www.spigotmc.org/resources/plot-hider.20701/)
+```yaml
+type: postgresql
+prefix: "ps_"
+pool-size: 4
 
-### Edit The Code
+postgresql:
+  host: 127.0.0.1
+  port: 6432
+  database: plot_db
+  user: plots
+  password: "change-me"
+  properties: []
 
-Want to add new features to PlotSquared or fix bugs yourself? You can get the game running, with PlotSquared, from the code here:
+mysql:
+  host: 127.0.0.1
+  port: 3306
+  database: plot_db
+  user: plots
+  password: "change-me"
+  properties: []
+```
 
-For additional information about compiling PlotSquared,
-see [CONTRIBUTING.md](https://github.com/IntellectualSites/.github/blob/main/CONTRIBUTING.md)
+For PgBouncer, set the PostgreSQL host, port and database to the pooler's
+endpoint and database alias. Session and transaction pooling are supported.
+Statement pooling cannot run multi-statement transactions. The driver uses
+`prepareThreshold=0` so PgBouncer does not need named prepared statement
+tracking. Keep the same default schema across backends. For direct PostgreSQL
+the usual port is 5432. The pool size limits client connections per server.
+Use JDBC properties such as `sslmode=verify-full` with a trusted certificate
+for remote PostgreSQL connections.
 
-### Submitting Your Changes
+Set `type: mysql` to use MySQL. Existing configs with `mysql.use: true` and no
+type still select MySQL. Retain the existing table prefix. Back up before
+upgrading. Startup adds a unique index on world and plot coordinates to older
+MySQL tables. Resolve any duplicate claims before retrying a failed upgrade.
+Prefixes may contain up to 40 ASCII letters, digits and underscores.
 
-PlotSquared is open source (specifically licensed under GPL v3), so note that your contributions will also be open source. The
-best way to submit a change is to create a fork on GitHub, put your changes there, and then create a "pull request" on our
-PlotSquared repository.
+SQLite plot storage and the local UUID cache have been removed. Old files are
+left untouched. An empty target database has no recorded owners.
 
-<a href="https://yourkit.com/">
-    <img src="https://www.yourkit.com/images/yklogo.png">
-</a>
+The console command `/plot database [area] <postgresql | mysql> [prefix]` copies
+loaded plots to a different configured backend or prefix. Credentials stay in
+the configuration. Run with edits paused and use an empty target. This copies
+plot data only, excluding clusters and player metadata. The active database
+does not change until you edit the configuration and restart.
 
-Thank you to YourKit for supporting our product by providing us with their innovative and intelligent tools
-for monitoring and profiling Java and .NET applications.
-YourKit is the creator
-of [YourKit Java Profiler](https://www.yourkit.com/java/profiler/), [YourKit .NET Profiler](https://www.yourkit.com/.net/profiler/),
-and [YourKit YouMonitor](https://www.yourkit.com/youmonitor/).
+The `claim` and `auto` commands commit all plots in a request together.
+With persistent metadata enabled, the same transaction spends any required
+plot grants. A conflicting claim or insufficient balance rolls back the batch.
+
+### Database integration tests
+
+Run `mvn -pl Core -Dtest=PlotDatabaseIT test` against an isolated test database.
+Set `PLOT_DB_TYPE`, `PLOT_DB_HOST`, `PLOT_DB_PORT`, `PLOT_DB_NAME`, `PLOT_DB_USER`
+and `PLOT_DB_PASSWORD`. The test creates and drops tables with a random prefix.
+
+## Scope of this fork
+
+Paper manages plot worlds directly. Use a shared plot world such as `creative` with
+`worlds.yml`. Per-plot worlds and Multiverse integration are removed. Plot templates,
+local schematics, backups, PlaceholderAPI and LuckPerms remain available.
+Remote schematic commands, diagnostic uploads, update checks, metrics, the PlotMe
+alias, MVdWPlaceholderAPI and EssentialsX UUID lookups are removed.
+
+Paper listeners follow the events setting and individual Paper options. With the
+chunk processor enabled, set either `max-entities` or `max-tiles` to `-1` to skip
+that limit independently.
+
+## Ownership and auto-trim
+
+Both `enabled-components.chunk-processor` and `chunk-processor.auto-trim`
+default to true. Auto-trim skips saving eligible unclaimed chunks on unload.
+It does not delete claims. Claimed chunks and partial-area boundaries keep
+normal chunk saving.
+
+On startup, check the storage-ready message, then the verified ownership count
+for each plot area. Compare it with the expected claim count and check a known
+plot with `/plot info` before reopening an existing world to builders.
+A failed database load aborts startup. A disabled database, an unverified
+area or zero loaded claims keeps normal chunk saving enabled. On a fresh
+world, make a claim and restart to enable trimming after verification.
+An unexpected zero count warrants checking the host, database, prefix and
+world name. This guard cannot detect a different nonempty database with
+valid records. Keep world and database backups together.
+
+### Manual trimming
+
+Back up the world first. Run `/plot trim <world> [true|false]` from the console
+with `plots.admin` during maintenance. Keep players out until the job finishes.
+It requires a verified, nonempty square plot area. By default it regenerates
+unclaimed chunks in wholly unowned regions. Pass `true` to include unclaimed
+chunks in regions that also contain claims. Regeneration runs in batches and
+can take time. It leaves the region files in place.
+
+## Administrative commands
+
+| Command | Permission | Effect |
+| --- | --- | --- |
+| `/plot debug` | `plots.admin` | Show diagnostics. Options include `player`, `uuids`, `debug-players` and `entitytypes`. |
+| `/plot toggle debug` | `plots.toggle.debug` | Toggle personal debug output. |
+| `/plot debugroadregen plot` or `region [height]` | `plots.debugroadregen` | Regenerate local roads. |
+| `/plot regenallroads <world> [height]` | `plots.regenallroads` | Schedule world-wide road regeneration from the console. |
+| `/plot debugexec <action>` | `plots.admin` | Run administrative operations described below. |
+
+- `analyze` inspects the current plot. `calibrate-analysis <percent>` accepts
+  1–99 and needs at least three rated plots. It saves the calculated weights
+  and threshold under `auto-clear.auto-calibrated` in `settings.yml`.
+  Review those values before enabling automatic expiry.
+- `remove-flag <flag>` targets all loaded plot worlds. It requires
+  `plots.confirm` and an explicit `/plot confirm` within the configured
+  timeout (20 seconds by default). Admin access is checked again at execution.
+  Invalid and internal flags are rejected. Removal events can veto changes.
+- `start-expire` and `stop-expire` control the expiry worker.
+  `start-rgar <world>` and `stop-rgar` control road regeneration.
+
+## Player identity
+
+In online mode the local cache is checked first, followed by LuckPerms when
+available, cached Bukkit and Paper profiles, then Mojang for unresolved
+players. Disabling on-demand Mojang requests leaves background lookups enabled.
+Avoid changing UUID mode on an existing server.
+
+## License
+
+This fork retains the upstream GPL license. See [LICENSE](LICENSE).

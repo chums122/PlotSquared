@@ -43,7 +43,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 
 @CommandDeclaration(command = "kick",
-        aliases = "k",
         permission = "plots.kick",
         usage = "/plot kick <player | *>",
         category = CommandCategory.TELEPORT,

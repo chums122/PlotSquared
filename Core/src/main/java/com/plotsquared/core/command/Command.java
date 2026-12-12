@@ -315,7 +315,7 @@ public abstract class Command {
         }
         if (this.allCommands.isEmpty()) {
             player.sendMessage(
-                    StaticCaption.of("Not Implemented: https://github.com/IntellectualSites/PlotSquared/issues"));
+                    StaticCaption.of("This command is not implemented."));
             return CompletableFuture.completedFuture(false);
         }
         Command cmd = getCommand(args[0]);

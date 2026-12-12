@@ -21,7 +21,6 @@ package com.plotsquared.core.command;
 import com.google.inject.Inject;
 import com.plotsquared.core.configuration.Settings;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
-import com.plotsquared.core.database.DBFunc;
 import com.plotsquared.core.events.PlotRateEvent;
 import com.plotsquared.core.events.TeleportCause;
 import com.plotsquared.core.permissions.Permission;
@@ -36,7 +35,6 @@ import com.plotsquared.core.util.InventoryUtil;
 import com.plotsquared.core.util.MathMan;
 import com.plotsquared.core.util.TabCompletions;
 import com.plotsquared.core.util.query.PlotQuery;
-import com.plotsquared.core.util.task.TaskManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -44,7 +42,6 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map.Entry;
@@ -54,7 +51,6 @@ import java.util.stream.Collectors;
 @CommandDeclaration(command = "rate",
         permission = "plots.rate",
         usage = "/plot rate [# | next | purge]",
-        aliases = "rt",
         category = CommandCategory.INFO,
         requiredType = RequiredType.PLAYER)
 public class Rate extends SubCommand {
@@ -207,17 +203,7 @@ public class Rate extends SubCommand {
                     inventory.openInventory();
                 }
             };
-            if (plot.getSettings().getRatings() == null) {
-                if (!Settings.Enabled_Components.RATING_CACHE) {
-                    TaskManager.runTaskAsync(() -> {
-                        plot.getSettings().setRatings(DBFunc.getRatings(plot));
-                        run.run();
-                    });
-                    return true;
-                }
-                plot.getSettings().setRatings(new HashMap<>());
-            }
-            run.run();
+            plot.withRatings(run);
             return true;
         }
         if (args.length < 1) {
@@ -255,17 +241,7 @@ public class Rate extends SubCommand {
                 );
             }
         };
-        if (plot.getSettings().getRatings() == null) {
-            if (!Settings.Enabled_Components.RATING_CACHE) {
-                TaskManager.runTaskAsync(() -> {
-                    plot.getSettings().setRatings(DBFunc.getRatings(plot));
-                    run.run();
-                });
-                return true;
-            }
-            plot.getSettings().setRatings(new HashMap<>());
-        }
-        run.run();
+        plot.withRatings(run);
         return true;
     }
 

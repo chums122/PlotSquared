@@ -24,28 +24,22 @@ import com.google.inject.Inject;
 import com.plotsquared.bukkit.player.BukkitPlayer;
 import com.plotsquared.bukkit.util.BukkitEntityUtil;
 import com.plotsquared.bukkit.util.BukkitUtil;
-import com.plotsquared.bukkit.util.PaperSupport;
-import com.plotsquared.bukkit.util.UpdateUtility;
 import com.plotsquared.core.PlotSquared;
 import com.plotsquared.core.configuration.Settings;
-import com.plotsquared.core.configuration.caption.Caption;
 import com.plotsquared.core.configuration.caption.TranslatableCaption;
 import com.plotsquared.core.listener.PlayerBlockEventType;
 import com.plotsquared.core.listener.PlotListener;
 import com.plotsquared.core.location.Location;
 import com.plotsquared.core.permissions.Permission;
-import com.plotsquared.core.player.ConsolePlayer;
 import com.plotsquared.core.player.MetaDataAccess;
 import com.plotsquared.core.player.PlayerMetaDataKeys;
 import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
-import com.plotsquared.core.plot.PlotId;
 import com.plotsquared.core.plot.PlotInventory;
 import com.plotsquared.core.plot.flag.FlagContainer;
 import com.plotsquared.core.plot.flag.implementations.AnimalInteractFlag;
 import com.plotsquared.core.plot.flag.implementations.BlockedCmdsFlag;
-import com.plotsquared.core.plot.flag.implementations.ChatFlag;
 import com.plotsquared.core.plot.flag.implementations.DenyPortalTravelFlag;
 import com.plotsquared.core.plot.flag.implementations.DenyPortalsFlag;
 import com.plotsquared.core.plot.flag.implementations.DenyTeleportFlag;
@@ -73,22 +67,17 @@ import com.plotsquared.core.plot.flag.types.BlockTypeWrapper;
 import com.plotsquared.core.plot.world.PlotAreaManager;
 import com.plotsquared.core.util.EventDispatcher;
 import com.plotsquared.core.util.MathMan;
-import com.plotsquared.core.util.MinecraftVersion;
 import com.plotsquared.core.util.PlotFlagUtil;
-import com.plotsquared.core.util.PremiumVerification;
 import com.plotsquared.core.util.entity.EntityCategories;
 import com.plotsquared.core.util.task.TaskManager;
 import com.plotsquared.core.util.task.TaskTime;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
-import com.sk89q.worldedit.util.Enums;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Material;
@@ -122,19 +111,16 @@ import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerLocaleChangeEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -156,12 +142,10 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.util.Vector;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
-import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -187,14 +171,6 @@ public class PlayerEventListener implements Listener {
             Material.WRITTEN_BOOK
     );
 
-    /**
-     * The correct EntityType for End Crystal, determined once at class loading time.
-     * Tries END_CRYSTAL first (1.21+), falls back to ENDER_CRYSTAL (1.20.4 and older).
-     */
-    private static final EntityType END_CRYSTAL_ENTITY_TYPE = Objects.requireNonNull(
-            Enums.findByValue(EntityType.class, "END_CRYSTAL", "ENDER_CRYSTAL")
-    );
-
     private static final Set<String> DYES;
 
     static {
@@ -217,9 +193,7 @@ public class PlayerEventListener implements Listener {
                 "PINK_DYE",
                 "GLOW_INK_SAC"
         ));
-        if (MinecraftVersion.current().isNewerOrEqualThan(MinecraftVersion.TRAILS_AND_TALES)) {
-            mutableDyes.add("HONEYCOMB");
-        }
+        mutableDyes.add("HONEYCOMB");
         DYES = Set.copyOf(mutableDyes);
     }
 
@@ -293,19 +267,6 @@ public class PlayerEventListener implements Listener {
     private final PlotListener plotListener;
     // To prevent recursion
     private boolean tmpTeleport = true;
-    private Field fieldPlayer;
-    private PlayerMoveEvent moveTmp;
-    private String internalVersion;
-
-    {
-        try {
-            fieldPlayer = PlayerEvent.class.getDeclaredField("player");
-            fieldPlayer.setAccessible(true);
-        } catch (NoSuchFieldException e) {
-            e.printStackTrace();
-        }
-    }
-
     @Inject
     public PlayerEventListener(
             final @NonNull PlotAreaManager plotAreaManager,
@@ -535,9 +496,6 @@ public class PlayerEventListener implements Listener {
         PlotSquared.platform().playerManager().removePlayer(player.getUniqueId());
         final PlotPlayer<Player> pp = BukkitUtil.adapt(player);
 
-        // we're stripping the country code as we don't want to differ between countries
-        pp.setLocale(Locale.forLanguageTag(player.getLocale().substring(0, 2)));
-
         Location location = pp.getLocation();
         PlotArea area = location.getPlotArea();
         if (area != null) {
@@ -557,22 +515,6 @@ public class PlayerEventListener implements Listener {
                     this.eventDispatcher.doJoinTask(pp);
                 }, TaskTime.seconds(1L)
         );
-
-        if (pp.hasPermission(Permission.PERMISSION_ADMIN_UPDATE_NOTIFICATION.toString()) && Settings.Enabled_Components.UPDATE_NOTIFICATIONS
-                && PremiumVerification.isPremium() && UpdateUtility.hasUpdate) {
-            Caption boundary = TranslatableCaption.of("update.update_boundary");
-            Caption updateNotification = TranslatableCaption.of("update.update_notification");
-            pp.sendMessage(boundary);
-            pp.sendMessage(
-                    updateNotification,
-                    TagResolver.builder()
-                            .tag("p2version", Tag.inserting(Component.text(UpdateUtility.internalVersion.versionString())))
-                            .tag("spigotversion", Tag.inserting(Component.text(UpdateUtility.spigotVersion)))
-                            .tag("downloadurl", Tag.preProcessParsed("https://www.spigotmc.org/resources/77506/updates"))
-                            .build()
-            );
-            pp.sendMessage(boundary);
-        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -652,8 +594,7 @@ public class PlayerEventListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void vehicleMove(VehicleMoveEvent event)
-            throws IllegalAccessException {
+    public void vehicleMove(VehicleMoveEvent event) {
         final org.bukkit.Location from = event.getFrom();
         final org.bukkit.Location to = event.getTo();
 
@@ -667,33 +608,24 @@ public class PlayerEventListener implements Listener {
                 Entity passenger = vehicle.getPassengers().get(0);
 
                 if (passenger instanceof final Player player) {
-                    // reset
-                    if (moveTmp == null) {
-                        moveTmp = new PlayerMoveEvent(null, from, to);
-                    }
-                    moveTmp.setFrom(from);
-                    moveTmp.setTo(to);
-                    moveTmp.setCancelled(false);
-                    fieldPlayer.set(moveTmp, player);
-
+                    PlayerMoveEvent move = new PlayerMoveEvent(player, from, to);
                     List<Entity> passengers = vehicle.getPassengers();
 
-                    this.playerMove(moveTmp);
+                    this.playerMove(move);
                     org.bukkit.Location dest;
-                    if (moveTmp.isCancelled()) {
+                    if (move.isCancelled()) {
                         dest = from;
-                    } else if (MathMan.roundInt(moveTmp.getTo().getX()) != toX || MathMan.roundInt(moveTmp
+                    } else if (MathMan.roundInt(move.getTo().getX()) != toX || MathMan.roundInt(move
                             .getTo()
                             .getZ()) != toZ) {
-                        dest = to;
+                        dest = move.getTo();
                     } else {
                         dest = null;
                     }
                     if (dest != null) {
                         vehicle.eject();
                         vehicle.setVelocity(new Vector(0d, 0d, 0d));
-                        PaperSupport.teleportAsync(vehicle, dest);
-                        passengers.forEach(vehicle::addPassenger);
+                        vehicle.teleportAsync(dest).thenRun(() -> passengers.forEach(vehicle::addPassenger));
                         return;
                     }
                 }
@@ -914,85 +846,6 @@ public class PlayerEventListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.LOW)
-    @SuppressWarnings("deprecation") // Paper deprecation
-    public void onChat(AsyncPlayerChatEvent event) {
-        if (event.isCancelled()) {
-            return;
-        }
-
-        BukkitPlayer plotPlayer = BukkitUtil.adapt(event.getPlayer());
-        Location location = plotPlayer.getLocation();
-        PlotArea area = location.getPlotArea();
-        if (area == null) {
-            return;
-        }
-        Plot plot = area.getPlot(location);
-        if (plot == null) {
-            return;
-        }
-        if (!((plot.getFlag(ChatFlag.class) && area.isPlotChat() && plotPlayer.getAttribute("chat"))
-                || area.isForcingPlotChat())) {
-            return;
-        }
-        if (plot.isDenied(plotPlayer.getUUID()) && !plotPlayer.hasPermission(Permission.PERMISSION_ADMIN_CHAT_BYPASS)) {
-            return;
-        }
-        event.setCancelled(true);
-        Set<Player> recipients = event.getRecipients();
-        recipients.clear();
-        Set<PlotPlayer<?>> spies = new HashSet<>();
-        Set<PlotPlayer<?>> plotRecipients = new HashSet<>();
-        for (final PlotPlayer<?> pp : PlotSquared.platform().playerManager().getPlayers()) {
-            if (pp.getAttribute("chatspy")) {
-                spies.add(pp);
-            } else {
-                Plot current = pp.getCurrentPlot();
-                if (current != null && current.getBasePlot(false).equals(plot)) {
-                    plotRecipients.add(pp);
-                }
-            }
-        }
-        String message = event.getMessage();
-        String sender = event.getPlayer().getDisplayName();
-        PlotId id = plot.getId();
-        String worldName = plot.getWorldName();
-        Caption msg = TranslatableCaption.of("chat.plot_chat_format");
-        TagResolver.Builder builder = TagResolver.builder();
-        builder.tag("world", Tag.inserting(Component.text(worldName)));
-        builder.tag("plot_id", Tag.inserting(Component.text(id.toString())));
-        builder.tag("sender", Tag.inserting(Component.text(sender)));
-        if (plotPlayer.hasPermission("plots.chat.color")) {
-            builder.tag(
-                    "msg", Tag.inserting(MiniMessage.miniMessage().deserialize(
-                            message,
-                            TagResolver.resolver(
-                                    StandardTags.color(), StandardTags.gradient(),
-                                    StandardTags.rainbow(), StandardTags.decorations()
-                            )
-                    ))
-            );
-        } else {
-            builder.tag("msg", Tag.inserting(Component.text(message)));
-        }
-        for (PlotPlayer<?> receiver : plotRecipients) {
-            receiver.sendMessage(msg, builder.build());
-        }
-        if (!spies.isEmpty()) {
-            Caption spymsg = TranslatableCaption.of("chat.plot_chat_spy_format");
-            for (PlotPlayer<?> player : spies) {
-                player.sendMessage(spymsg, builder.tag("message", Tag.inserting(Component.text(message))).build());
-            }
-        }
-        if (Settings.Chat.LOG_PLOTCHAT_TO_CONSOLE) {
-            Caption spymsg = TranslatableCaption.of("chat.plot_chat_spy_format");
-            ConsolePlayer.getConsole().sendMessage(
-                    spymsg,
-                    builder.tag("message", Tag.inserting(Component.text(message))).build()
-            );
-        }
-    }
-
     @SuppressWarnings("deprecation")
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInventoryClick(InventoryClickEvent event) {
@@ -1067,25 +920,17 @@ public class PlayerEventListener implements Listener {
         }
         Material itemType = newItem.getType();
         if (!"[(+NBT)]".equals(newLore) || (oldItem.equals(newItem) && newLore.equals(oldLore))) {
-            if (newMeta == null || (itemType != Material.LEGACY_BANNER && itemType != Material.PLAYER_HEAD)) {
+            if (newMeta == null || (!org.bukkit.Tag.BANNERS.isTagged(itemType) && itemType != Material.PLAYER_HEAD)) {
                 return;
             }
         }
         Block block = player.getTargetBlock(null, 7);
         org.bukkit.block.BlockState state = block.getState();
         Material stateType = state.getType();
-        if (stateType != itemType) {
-            if (stateType == Material.LEGACY_WALL_BANNER || stateType == Material.LEGACY_STANDING_BANNER) {
-                if (itemType != Material.LEGACY_BANNER) {
-                    return;
-                }
-            } else if (stateType == Material.LEGACY_SKULL) {
-                if (itemType != Material.LEGACY_SKULL_ITEM) {
-                    return;
-                }
-            } else {
-                return;
-            }
+        if (stateType != itemType
+                && !(org.bukkit.Tag.BANNERS.isTagged(stateType) && org.bukkit.Tag.BANNERS.isTagged(itemType))
+                && !(stateType == Material.PLAYER_WALL_HEAD && itemType == Material.PLAYER_HEAD)) {
+            return;
         }
         Location location = BukkitUtil.adapt(state.getLocation());
         PlotArea area = location.getPlotArea();
@@ -1310,16 +1155,9 @@ public class PlayerEventListener implements Listener {
                         }
                     }
                 }
-                if (PaperSupport.isPaper()) {
-                    if (MaterialTags.SPAWN_EGGS.isTagged(type) || Material.EGG.equals(type)) {
-                        eventType = PlayerBlockEventType.SPAWN_MOB;
-                        break;
-                    }
-                } else {
-                    if (type.toString().toLowerCase().endsWith("egg")) {
-                        eventType = PlayerBlockEventType.SPAWN_MOB;
-                        break;
-                    }
+                if (MaterialTags.SPAWN_EGGS.isTagged(type) || Material.EGG.equals(type)) {
+                    eventType = PlayerBlockEventType.SPAWN_MOB;
+                    break;
                 }
                 if (type.isEdible()) {
                     //Allow all players to eat while also allowing the block place event to be fired
@@ -1329,7 +1167,7 @@ public class PlayerEventListener implements Listener {
                 // reset the player's hand item if spawning needs to be cancelled.
                 if (type == Material.ARMOR_STAND || type == Material.END_CRYSTAL) {
                     Plot plot = location.getOwnedPlotAbs();
-                    EntityType entityType = type == Material.ARMOR_STAND ? EntityType.ARMOR_STAND : END_CRYSTAL_ENTITY_TYPE;
+                    EntityType entityType = type == Material.ARMOR_STAND ? EntityType.ARMOR_STAND : EntityType.END_CRYSTAL;
                     if (BukkitEntityUtil.checkEntity(entityType, plot)) {
                         event.setCancelled(true);
                         break;
@@ -1947,18 +1785,6 @@ public class PlayerEventListener implements Listener {
             event.getDrops().clear();
             event.setKeepInventory(true);
         }
-    }
-
-    @SuppressWarnings("deprecation") // #getLocate is needed for Spigot compatibility
-    @EventHandler
-    public void onLocaleChange(final PlayerLocaleChangeEvent event) {
-        // The event is fired before the player is deemed online upon login
-        if (!event.getPlayer().isOnline()) {
-            return;
-        }
-        BukkitPlayer player = BukkitUtil.adapt(event.getPlayer());
-        // we're stripping the country code as we don't want to differ between countries
-        player.setLocale(Locale.forLanguageTag(event.getLocale().substring(0, 2)));
     }
 
     @EventHandler

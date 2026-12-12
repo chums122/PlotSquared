@@ -45,7 +45,7 @@ public class OfflinePlayerUUIDService implements UUIDService {
         for (final UUID uuid : uuids) {
             final OfflinePlayer offlinePlayer = Bukkit.getOfflinePlayer(uuid);
             try {
-                if (offlinePlayer.hasPlayedBefore()) {
+                if (offlinePlayer.hasPlayedBefore() && offlinePlayer.getName() != null) {
                     wrappers.add(new UUIDMapping(uuid, offlinePlayer.getName()));
                 }
             } catch (final Exception ignored) {
@@ -69,9 +69,9 @@ public class OfflinePlayerUUIDService implements UUIDService {
                             username).getBytes(Charsets.UTF_8)), username));
                 }
             } else {
-                final OfflinePlayer offlinePlayer = Bukkit.getOfflinePlayer(username);
-                if (offlinePlayer.hasPlayedBefore()) {
-                    wrappers.add(new UUIDMapping(offlinePlayer.getUniqueId(), offlinePlayer.getName()));
+                final OfflinePlayer offlinePlayer = Bukkit.getOfflinePlayerIfCached(username);
+                if (offlinePlayer != null && offlinePlayer.hasPlayedBefore()) {
+                    wrappers.add(new UUIDMapping(offlinePlayer.getUniqueId(), username));
                 }
             }
         }

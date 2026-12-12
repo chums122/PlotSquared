@@ -28,7 +28,6 @@ import com.plotsquared.core.plot.flag.implementations.BlockBurnFlag;
 import com.plotsquared.core.plot.flag.implementations.BlockIgnitionFlag;
 import com.plotsquared.core.plot.flag.implementations.BlockedCmdsFlag;
 import com.plotsquared.core.plot.flag.implementations.BreakFlag;
-import com.plotsquared.core.plot.flag.implementations.ChatFlag;
 import com.plotsquared.core.plot.flag.implementations.ConcreteHardenFlag;
 import com.plotsquared.core.plot.flag.implementations.CopperOxideFlag;
 import com.plotsquared.core.plot.flag.implementations.CoralDryFlag;
@@ -81,7 +80,6 @@ import com.plotsquared.core.plot.flag.implementations.MiscPlaceFlag;
 import com.plotsquared.core.plot.flag.implementations.MobBreakFlag;
 import com.plotsquared.core.plot.flag.implementations.MobCapFlag;
 import com.plotsquared.core.plot.flag.implementations.MobPlaceFlag;
-import com.plotsquared.core.plot.flag.implementations.MusicFlag;
 import com.plotsquared.core.plot.flag.implementations.MycelGrowFlag;
 import com.plotsquared.core.plot.flag.implementations.NoWorldeditFlag;
 import com.plotsquared.core.plot.flag.implementations.NotifyEnterFlag;
@@ -90,7 +88,6 @@ import com.plotsquared.core.plot.flag.implementations.PlaceFlag;
 import com.plotsquared.core.plot.flag.implementations.PlayerInteractFlag;
 import com.plotsquared.core.plot.flag.implementations.PlotTitleFlag;
 import com.plotsquared.core.plot.flag.implementations.PreventCreativeCopyFlag;
-import com.plotsquared.core.plot.flag.implementations.PriceFlag;
 import com.plotsquared.core.plot.flag.implementations.ProjectileChangeBlockFlag;
 import com.plotsquared.core.plot.flag.implementations.ProjectilesFlag;
 import com.plotsquared.core.plot.flag.implementations.WindChargeFlag;
@@ -149,7 +146,6 @@ public final class GlobalFlagContainer extends FlagContainer {
         this.addFlag(BlockBurnFlag.BLOCK_BURN_FALSE);
         this.addFlag(BeaconEffectsFlag.BEACON_EFFECT_TRUE);
         this.addFlag(BlockIgnitionFlag.BLOCK_IGNITION_TRUE);
-        this.addFlag(ChatFlag.CHAT_FLAG_TRUE);
         this.addFlag(ConcreteHardenFlag.CONCRETE_HARDEN_TRUE);
         this.addFlag(CopperOxideFlag.COPPER_OXIDE_FALSE);
         this.addFlag(CoralDryFlag.CORAL_DRY_FALSE);
@@ -215,7 +211,6 @@ public final class GlobalFlagContainer extends FlagContainer {
         this.addFlag(WeavingDeathPlace.WEAVING_DEATH_PLACE_FALSE);
 
         // Double flags
-        this.addFlag(PriceFlag.PRICE_NOT_BUYABLE);
 
         // Enum Flags
         this.addFlag(DenyTeleportFlag.DENY_TELEPORT_FLAG_NONE);
@@ -242,7 +237,6 @@ public final class GlobalFlagContainer extends FlagContainer {
         this.addFlag(GamemodeFlag.GAMEMODE_FLAG_DEFAULT);
         this.addFlag(GuestGamemodeFlag.GUEST_GAMEMODE_FLAG_DEFAULT);
         this.addFlag(KeepFlag.KEEP_FLAG_FALSE);
-        this.addFlag(MusicFlag.MUSIC_FLAG_NONE);
 
         // String flags
         this.addFlag(DescriptionFlag.DESCRIPTION_FLAG_EMPTY);

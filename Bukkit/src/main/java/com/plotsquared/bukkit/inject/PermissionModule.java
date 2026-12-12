@@ -22,21 +22,13 @@ import com.google.inject.AbstractModule;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
 import com.plotsquared.bukkit.permissions.BukkitPermissionHandler;
-import com.plotsquared.bukkit.permissions.VaultPermissionHandler;
 import com.plotsquared.core.permissions.PermissionHandler;
-import org.bukkit.Bukkit;
 
 public class PermissionModule extends AbstractModule {
 
     @Provides
     @Singleton
     PermissionHandler providePermissionHandler() {
-        try {
-            if (Bukkit.getPluginManager().isPluginEnabled("Vault")) {
-                return new VaultPermissionHandler();
-            }
-        } catch (final Exception ignored) {
-        }
         return new BukkitPermissionHandler();
     }
 

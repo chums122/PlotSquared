@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 public class Settings extends Config {
@@ -39,9 +40,8 @@ public class Settings extends Config {
     @Final
     public static String PLATFORM; // These values are set from PlotSquared before loading
 
-    @Comment({"Show additional information in console. It helps us at IntellectualSites to find out more about an issue.",
-            "Leave it off if you don't need it, it can spam your console."})
-    public static boolean DEBUG = true;
+    @Comment("Enable detailed console logging.")
+    public static boolean DEBUG = false;
 
     @Comment({"The activity of high-frequency event listener can be deactivated here to improve the server performance. ",
             "Affected settings: 'redstone' settings here below. Affected flags: 'disable-physics', 'redstone'. ",
@@ -58,6 +58,10 @@ public class Settings extends Config {
 
     public static void load(File file) {
         load(file, Settings.class);
+        // Ignore obsolete command labels in existing settings.yml files.
+        var aliases = new ArrayList<>(Enabled_Components.TAB_COMPLETED_ALIASES);
+        aliases.retainAll(List.of("plot", "plots"));
+        Enabled_Components.TAB_COMPLETED_ALIASES = aliases;
     }
 
     public static boolean convertLegacy(File file) {
@@ -86,7 +90,6 @@ public class Settings extends Config {
         Enabled_Components.PLOT_EXPIRY =
                 config.getBoolean("clear.auto.enabled", Enabled_Components.PLOT_EXPIRY);
         if (Enabled_Components.PLOT_EXPIRY) {
-            Enabled_Components.BAN_DELETER = config.getBoolean("clear.on.ban");
             AUTO_CLEAR = new ConfigBlock<>();
             AUTO_CLEAR.put("task1", new Auto_Clear());
             Auto_Clear task = AUTO_CLEAR.get("task1");
@@ -124,14 +127,9 @@ public class Settings extends Config {
                 config.getBoolean("approval.done.counts-towards-limit", Done.COUNTS_TOWARDS_LIMIT);
         Done.RESTRICT_BUILDING =
                 config.getBoolean("approval.done.restrict-building", Done.RESTRICT_BUILDING);
-        Done.REQUIRED_FOR_DOWNLOAD =
-                config.getBoolean("approval.done.required-for-download", Done.REQUIRED_FOR_DOWNLOAD);
 
         // Schematics
         Paths.SCHEMATICS = config.getString("schematics.save_path", Paths.SCHEMATICS);
-
-        // Web
-        Web.URL = config.getString("web.url", Web.URL);
 
         // Caching
         Enabled_Components.RATING_CACHE =
@@ -141,10 +139,6 @@ public class Settings extends Config {
         Ratings.CATEGORIES = config.contains("ratings.categories") ?
                 config.getStringList("ratings.categories") :
                 Ratings.CATEGORIES;
-
-        // Update Notifications
-        Enabled_Components.UPDATE_NOTIFICATIONS =
-                config.getBoolean("update-notifications", Enabled_Components.UPDATE_NOTIFICATIONS);
 
         // Teleportation
         Teleport.DELAY = config.getInt("teleport.delay", Teleport.DELAY);
@@ -165,10 +159,6 @@ public class Settings extends Config {
         Chunk_Processor.DISABLE_PHYSICS =
                 config.getBoolean("chunk-processor.disable-physics", Chunk_Processor.DISABLE_PHYSICS);
 
-        // Comments
-        Enabled_Components.COMMENT_NOTIFIER = config
-                .getBoolean("comments.notifications.enabled", Enabled_Components.COMMENT_NOTIFIER);
-
         // Plot limits
         Claim.MAX_AUTO_AREA = config.getInt("claim.max-auto-area", Claim.MAX_AUTO_AREA);
         Limit.MAX_PLOTS = config.getInt("max_plots", Limit.MAX_PLOTS);
@@ -182,16 +172,17 @@ public class Settings extends Config {
         return true;
     }
 
-    @Comment("This is an auto clearing task called `task1`")
+    @Comment("Expiry rules for task1. Automatic runs require enabled-components.plot-expiry.")
     @BlockName("task1")
     // The name for the default block
     public static final class Auto_Clear extends ConfigBlock {
 
         @Create // This value has to be generated since an instance isn't static
-        public CALIBRATION CALIBRATION = null;
+        public CALIBRATION CALIBRATION = new CALIBRATION();
         public int THRESHOLD = -1;
         public int REQUIRED_PLOTS = -1;
         public boolean CONFIRMATION = true;
+        @Comment("Days of owner inactivity before a plot can qualify for expiry.")
         public int DAYS = 90;
         public int SKIP_ACCOUNT_AGE_DAYS = -1;
         @Comment("True, if a plot should be deleted if the plot owner is unknown to the server")
@@ -199,7 +190,7 @@ public class Settings extends Config {
         public List<String> WORLDS = new ArrayList<>(Collections.singletonList("*"));
 
 
-        @Comment("See: https://intellectualsites.gitbook.io/plotsquared/optimization/plot-analysis for a description of each value.")
+        @Comment("Plot analysis calibration values for automatic clearing.")
         public static final class CALIBRATION {
 
             public int VARIETY = 0;
@@ -218,22 +209,19 @@ public class Settings extends Config {
     }
 
 
-    @Comment({"Chunk processor related settings",
-            "See https://intellectualsites.gitbook.io/plotsquared/optimization/chunk-processor for more information."})
+    @Comment("Chunk processor related settings")
     public static class Chunk_Processor {
 
-        @Comment("Auto trim will not save chunks which aren't claimed")
-        public static boolean
-                AUTO_TRIM = false;
-        @Comment("Max tile entities per chunk")
+        @Comment("Skip saving eligible unclaimed chunks. This does not expire plot ownership.")
+        public static boolean AUTO_TRIM = true;
+        @Comment("Max tile entities per chunk (-1 disables the limit)")
         public static int MAX_TILES = 4096;
-        @Comment("Max entities per chunk")
+        @Comment("Max entities per chunk (-1 disables the limit)")
         public static int MAX_ENTITIES = 512;
         @Comment("Disable block physics")
         public static boolean DISABLE_PHYSICS = false;
 
     }
-
 
     @Comment({"UUID settings",
             "DO NOT EDIT them unless you know what you are doing."})
@@ -256,8 +244,6 @@ public class Settings extends Config {
         public static long NON_BLOCKING_TIMEOUT = 3000L;
         @Comment("Timeout (in milliseconds) for blocking UUID requests (events)")
         public static long BLOCKING_TIMEOUT = 10L;
-        @Comment("Whether or not PlotSquared should read from the legacy database")
-        public static boolean LEGACY_DATABASE_SUPPORT = true;
         @Comment("Whether or not PlotSquared should return Unknown if it fails to fulfill a request")
         public static boolean UNKNOWN_AS_DEFAULT = true;
         @Comment("Whether or not automatic background caching should be enabled. It is HIGHLY recommended to keep this turned on."
@@ -265,15 +251,12 @@ public class Settings extends Config {
         public static boolean BACKGROUND_CACHING_ENABLED = true;
         @Comment("Whether the PaperMC service is enabled")
         public static boolean SERVICE_PAPER = true;
-        @Comment("Whether the LuckPerms service is enabled")
+        @Comment("Check LuckPerms after the local cache and before server profiles and Mojang in online mode.")
         public static boolean SERVICE_LUCKPERMS = true;
-        @Comment("Whether the Bukkit service is enabled")
+        @Comment("Use locally cached Bukkit player records")
         public static boolean SERVICE_BUKKIT = true;
-        @Comment("Whether the EssentialsX service is enabled")
-        public static boolean SERVICE_ESSENTIALSX = true;
 
     }
-
 
     @Comment("General settings")
     public static final class General {
@@ -283,9 +266,8 @@ public class Settings extends Config {
         @Comment("Replace wall when merging")
         public static boolean MERGE_REPLACE_WALL = true;
         @Comment("Always show explosion Particles, even if explosion flag is set to false")
-        public static boolean ALWAYS_SHOW_EXPLOSIONS = false;
-        @Comment({"Blocks that may not be used in plot components",
-                "Checkout the wiki article regarding plot components before modifying: https://intellectualsites.gitbook.io/plotsquared/customization/plot-components"})
+        public static boolean ALWAYS_SHOW_EXPLOSIONS = true;
+        @Comment("Blocks that may not be used in plot components")
         public static List<String>
                 INVALID_BLOCKS = Arrays.asList(
                 // Acacia Stuff
@@ -393,21 +375,7 @@ public class Settings extends Config {
 
     }
 
-
-    @Comment("Update checker settings")
-    public static final class UpdateChecker {
-
-        @Comment("How often to poll for updates (in minutes)")
-        public static int POLL_RATE = 360;
-        @Comment("Only notify console once after an update is found")
-        public static boolean
-                NOTIFY_ONCE = true;
-
-    }
-
-
-    @Comment({"Schematic Settings",
-            "See https://intellectualsites.gitbook.io/plotsquared/schematics/schematic-on-claim for more information."})
+    @Comment("Schematic Settings")
     public static final class Schematics {
 
         @Comment(
@@ -443,46 +411,14 @@ public class Settings extends Config {
 
     }
 
-
-    @Deprecated(forRemoval = true, since = "6.0.0")
-    @Comment("Schematic interface related settings")
-    public static class Web {
-
-        @Comment({"The web interface for schematics", " - All schematics are anonymous and private",
-                " - Downloads can be deleted by the user",
-                " - Supports plot uploads, downloads and saves",})
-        public static String URL =
-                "https://schem.intellectualsites.com/plots/";
-        @Comment({"Whether or not the legacy web interface will be used for /plot download and /plot save",
-                "Note that this will be removed in future versions. Updating to Arkitektonika is highly suggested"})
-        public static boolean LEGACY_WEBINTERFACE = false;
-
-    }
-
-    @Comment("Schematic web interface related settings")
-    public static class Arkitektonika {
-
-        @Comment("The url of the backend server (Arkitektonika)")
-        public static String BACKEND_URL = "https://api.schematic.cloud/";
-
-        @Comment({"The url used to generate a download link from.",
-                "{key} will be replaced with the generated key"})
-        public static String DOWNLOAD_URL = "https://api.schematic.cloud/download/{key}";
-
-        @Comment({"The url used to generate a deletion link from.",
-                "{key} will be replaced with the generated key"})
-        public static String DELETE_URL = "https://api.schematic.cloud/delete/{key}";
-
-    }
-
     @Comment("Used to format the plot creation date placeholder. Modifying the format does not affect the storage time.")
     public static class Timeformat {
 
         @Comment("The date used formatted in ISO 8601")
         public static String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss z";
 
-        @Comment("The time zone used")
-        public static String TIME_ZONE = "GMT";
+        @Comment("Time zone for displayed plot creation dates. Stored timestamps stay unchanged.")
+        public static String TIME_ZONE = "America/New_York";
 
     }
 
@@ -490,15 +426,11 @@ public class Settings extends Config {
     @Comment("Miscellaneous settings")
     public static final class Done {
 
-        @Comment("Require a plot marked as done to download (/plot download)")
-        public static boolean
-                REQUIRED_FOR_DOWNLOAD = false;
         @Comment("Only plots marked as done can be rated")
         public static boolean
                 REQUIRED_FOR_RATINGS = false;
         @Comment("Restrict building when a plot is marked as done")
-        public static boolean
-                RESTRICT_BUILDING = false;
+        public static boolean RESTRICT_BUILDING = true;
         @Comment("The limit being how many plots a player can claim")
         public static boolean
                 COUNTS_TOWARDS_LIMIT = true;
@@ -506,11 +438,8 @@ public class Settings extends Config {
     }
 
 
-    @Comment("Chat related settings")
+    @Comment("Notification and message formatting settings")
     public static final class Chat {
-
-        @Comment("Should the plot chat be logged to console?")
-        public static boolean LOG_PLOTCHAT_TO_CONSOLE = true;
 
         @Comment({"Whether an action bar message should be send over a chat message for notification purposes such for the ",
                 "notify-enter, notify-leave, greeting or farewell flag."})
@@ -519,19 +448,17 @@ public class Settings extends Config {
         @Comment({"The click event actions that should be removed from user input in e.g. plot flags like 'greeting'.",
                 "Actions like 'RUN_COMMAND' may be used maliciously as players could trick staff into clicking on messages",
                 "triggering destructive commands."})
-        public static List<String> CLICK_EVENT_ACTIONS_TO_REMOVE = Arrays.stream(ClickEvent.Action.values())
-                .map(Enum::name)
+        public static List<String> CLICK_EVENT_ACTIONS_TO_REMOVE = ClickEvent.Action.NAMES.keys().stream()
+                .map(name -> name.toUpperCase(Locale.ROOT))
                 .collect(Collectors.toList());
 
     }
-
 
     @Comment("Relating to how many plots someone can claim")
     public static final class Limit {
 
         @Comment("Should the limit be global (over multiple worlds)")
-        public static boolean GLOBAL =
-                false;
+        public static boolean GLOBAL = true;
         @Comment({"The max range of integer permissions to check for, e.g. 'plots.plot.127' or 'plots.set.flag.mob-cap.127'",
                 "The value covers the permission range to check, you need to assign the permission to players/groups still",
                 "Modifying the value does NOT change the amount of plots players can claim"})
@@ -539,9 +466,7 @@ public class Settings extends Config {
 
     }
 
-
-    @Comment({"Backup related settings",
-            "See https://intellectualsites.gitbook.io/plotsquared/plot-backups for more information."})
+    @Comment("Backup related settings")
     public static final class Backup {
 
         @Comment("Automatically backup plots when destructive commands are performed, e.g. /plot clear")
@@ -564,16 +489,15 @@ public class Settings extends Config {
 
     }
 
-
     @Comment("Teleportation related settings")
     public static final class Teleport {
 
         @Comment("Teleport to your plot on death")
-        public static boolean ON_DEATH = false;
+        public static boolean ON_DEATH = true;
         @Comment("Teleport to your plot on login")
         public static boolean ON_LOGIN = false;
         @Comment("Teleport to your plot on claim (/plot claim)")
-        public static boolean ON_CLAIM = true;
+        public static boolean ON_CLAIM = false;
         @Comment("Teleport to your plot on auto (/plot auto)")
         public static boolean ON_AUTO = true;
         @Comment({"Add a delay to all teleport commands (in seconds)",
@@ -597,13 +521,12 @@ public class Settings extends Config {
     public static final class Redstone {
 
         @Comment("Disable redstone in unoccupied plots")
-        public static boolean DISABLE_UNOCCUPIED =
-                false;
+        public static boolean DISABLE_UNOCCUPIED = true;
         @Comment("Disable redstone when all owners/trusted/members are offline")
-        public static boolean DISABLE_OFFLINE = false;
+        public static boolean DISABLE_OFFLINE = true;
         @Comment(
                 "Detect and cancel invalid pistons on the edge of plots (e.g. placed with WorldEdit)")
-        public static boolean DETECT_INVALID_EDGE_PISTONS = false;
+        public static boolean DETECT_INVALID_EDGE_PISTONS = true;
 
     }
 
@@ -617,13 +540,12 @@ public class Settings extends Config {
 
     }
 
-
     @Comment("Rating related settings")
     public static final class Ratings {
 
         @Comment("Replace the rating system with a like system. Will add /plot like/dislike,"
                 + " and remove the rating command")
-        public static boolean USE_LIKES = false;
+        public static boolean USE_LIKES = true;
         @Comment("Rating categories")
         public static List<String> CATEGORIES = new ArrayList<>();
         @Comment("The blocks to use for the rating GUI if categories are set above")
@@ -654,12 +576,10 @@ public class Settings extends Config {
     @Comment("Enable or disable parts of the plugin specific to using Paper")
     public static final class Paper_Components {
 
-        @Comment("Enable Paper's listeners.")
-        public static boolean PAPER_LISTENERS = true;
         @Comment("Prevent entities from leaving plots")
         public static boolean ENTITY_PATHING = true;
         @Comment("Prevent entities from leaving plots, even by pushing or pulling")
-        public static boolean ENTITY_MOVEMENT = false;
+        public static boolean ENTITY_MOVEMENT = true;
         @Comment(
                 "Cancel entity spawns when the chunk is loaded if the PlotArea's mob spawning is off")
         public static boolean CANCEL_CHUNK_SPAWN = true;
@@ -672,7 +592,7 @@ public class Settings extends Config {
         @Comment("Check the tile entity limit on block placement")
         public static boolean TILE_ENTITY_CHECK = true;
         @Comment("Use Paper's async tab completion")
-        public static boolean ASYNC_TAB_COMPLETION;
+        public static boolean ASYNC_TAB_COMPLETION = true;
 
     }
 
@@ -752,12 +672,8 @@ public class Settings extends Config {
         public static boolean DATABASE = true;
         @Comment("Events are needed to track a lot of things")
         public static boolean EVENTS = true;
-        @Comment("Commands are used to interact with the plugin")
-        public static boolean COMMANDS =
-                true;
-        @Comment("Whether we should notify you about updates or not.")
-        public static boolean
-                UPDATE_NOTIFICATIONS = true;
+        @Comment("Register /plot and /plots. Leave disabled if another plugin handles these commands.")
+        public static boolean COMMANDS = false;
         @Comment("Stores user metadata in a database")
         public static boolean PERSISTENT_META = true;
         @Comment("Getting a rating won't need the database")
@@ -766,70 +682,35 @@ public class Settings extends Config {
         @Comment("Allow WorldEdit to be restricted to plots")
         public static boolean
                 WORLDEDIT_RESTRICTIONS = true;
-        @Comment("Allow economy to be used to sell, claim or buy plots.")
-        public static boolean ECONOMY = false;
-        @Comment("Expiry will clear old or simplistic plots")
+        @Comment("Enable automatic plot expiry. When disabled, the auto-clear tasks do not run automatically.")
         public static boolean PLOT_EXPIRY =
                 false;
-        @Comment("Processes chunks (trimming, or entity/tile limits) ")
-        public static boolean
-                CHUNK_PROCESSOR = false;
+        @Comment("Enable chunk trimming and per-chunk entity limits.")
+        public static boolean CHUNK_PROCESSOR = true;
         @Comment("Kill mobs on roads (Chicken, Cow, etc.)")
-        public static boolean KILL_ROAD_MOBS = false;
+        public static boolean KILL_ROAD_MOBS = true;
         @Comment("Also kill any road mobs that are being ridden, or are leashed")
-        public static boolean
-                KILL_OWNED_ROAD_MOBS = false;
+        public static boolean KILL_OWNED_ROAD_MOBS = true;
         @Comment("Also kill any road mobs that are named")
-        public static boolean KILL_NAMED_ROAD_MOBS = false;
+        public static boolean KILL_NAMED_ROAD_MOBS = true;
         @Comment("Kill items on roads (Stick, Paper, etc.)")
-        public static boolean KILL_ROAD_ITEMS = false;
+        public static boolean KILL_ROAD_ITEMS = true;
         @Comment("Kill vehicles on roads (Boat, Minecart, etc.)")
-        public static boolean KILL_ROAD_VEHICLES = false;
-        @Comment("Notify a player of any missed plot comments upon plot entry")
-        public static boolean
-                COMMENT_NOTIFIER = true;
-        @Comment("Let players claim entire worlds with PlotSquared")
-        public static boolean WORLDS =
-                false;
+        public static boolean KILL_ROAD_VEHICLES = true;
         @Comment("Actively purge invalid database entries")
         public static boolean DATABASE_PURGER =
                 false;
-        @Comment({"Delete plots when a player is banned.",
-                "Note: This only works with the /minecraft:ban command. Any punishment plugin is not supported."})
-        public static boolean BAN_DELETER = false;
         @Comment("Allows PlaceholderAPI placeholders to be used in captions, flags, etc.")
         public static boolean EXTERNAL_PLACEHOLDERS = true;
         @Comment("Make road regeneration persistent across restarts")
         public static boolean
                 PERSISTENT_ROAD_REGEN = true;
-        @Comment({"Enable the `/plot component` preset GUI",
-                "Read more about components here: https://intellectualsites.gitbook.io/plotsquared/customization/plot-components"})
-        public static boolean COMPONENT_PRESETS = true;
-        @Comment("Enable per user locale")
-        public static boolean PER_USER_LOCALE = false;
-        @Comment({"The default locale. Before changing the language, make sure you downloaded the appropriate file and put it " +
-                "in the 'lang' folder.",
-                "You can find additional translations here: https://intellectualsites.crowdin.com/plotsquared"
-        })
+        @Comment("Server language. The corresponding messages file must be in the lang folder.")
         public static String DEFAULT_LOCALE = "en";
         @Comment("Use UUID cache to complete usernames")
         public static boolean EXTENDED_USERNAME_COMPLETION = true;
-        @Comment("Command aliases that will be tab completed")
-        public static List<String> TAB_COMPLETED_ALIASES = Arrays.asList(
-                "plot",
-                "plots",
-                "p",
-                "plotsquared",
-                "plot2",
-                "p2",
-                "ps",
-                "2",
-                "plotme",
-                "plotz",
-                "ap"
-        );
-        @Comment("Whether PlotSquared should hook into MvDWPlaceholderAPI or not")
-        public static boolean USE_MVDWAPI = true;
+        @Comment("Enable tab completion for any of the supported commands (/plot and /plots)")
+        public static List<String> TAB_COMPLETED_ALIASES = Arrays.asList("plot", "plots");
         @Comment("Prevent cross plot beacon effects")
         public static boolean DISABLE_BEACON_EFFECT_OVERFLOW = true;
 

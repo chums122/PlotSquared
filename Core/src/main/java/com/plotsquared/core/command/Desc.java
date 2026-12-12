@@ -35,7 +35,7 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 @CommandDeclaration(command = "setdescription",
         permission = "plots.set.desc",
         usage = "/plot desc <description>",
-        aliases = {"desc", "setdesc", "setd", "description"},
+        aliases = {"desc", "description"},
         category = CommandCategory.SETTINGS,
         requiredType = RequiredType.PLAYER)
 public class Desc extends SetCommand {

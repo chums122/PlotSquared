@@ -52,7 +52,6 @@ import com.plotsquared.core.plot.flag.implementations.KeepFlag;
 import com.plotsquared.core.plot.flag.implementations.ServerPlotFlag;
 import com.plotsquared.core.plot.flag.types.DoubleFlag;
 import com.plotsquared.core.plot.schematic.Schematic;
-import com.plotsquared.core.plot.world.SinglePlotArea;
 import com.plotsquared.core.queue.QueueCoordinator;
 import com.plotsquared.core.util.EventDispatcher;
 import com.plotsquared.core.util.MathMan;
@@ -131,10 +130,6 @@ public class Plot {
      * Plot flag container
      */
     private final FlagContainer flagContainer = new FlagContainer(null);
-    /**
-     * Utility used to manage plot comments
-     */
-    private final PlotCommentContainer plotCommentContainer = new PlotCommentContainer(this);
     /**
      * Utility used to modify the plot
      */
@@ -1589,12 +1584,6 @@ public class Plot {
             int z;
             if (loc.getX() == Integer.MAX_VALUE && loc.getZ() == Integer.MAX_VALUE) {
                 // center
-                if (getArea() instanceof SinglePlotArea) {
-                    int y = loc.getY() == Integer.MIN_VALUE
-                            ? (isLoaded() ? this.worldUtil.getHighestBlockSynchronous(plot.getWorldName(), 0, 0) + 1 : 63)
-                            : loc.getY();
-                    return Location.at(plot.getWorldName(), 0, y, 0, 0, 0);
-                }
                 CuboidRegion largest = plot.getLargestRegion();
                 x = (largest.getMaximumPoint().getX() >> 1) - (largest.getMinimumPoint().getX() >> 1) + largest
                         .getMinimumPoint()
@@ -1612,10 +1601,6 @@ public class Plot {
                     ? (isLoaded() ? this.worldUtil.getHighestBlockSynchronous(plot.getWorldName(), x, z) + 1 : 63)
                     : loc.getY();
             return Location.at(plot.getWorldName(), x, y, z, loc.getYaw(), loc.getPitch());
-        }
-        if (getArea() instanceof SinglePlotArea) {
-            int y = isLoaded() ? this.worldUtil.getHighestBlockSynchronous(plot.getWorldName(), 0, 0) + 1 : 63;
-            return Location.at(plot.getWorldName(), 0, y, 0, 0, 0);
         }
         // Side
         return plot.getSideSynchronous();
@@ -1638,18 +1623,13 @@ public class Plot {
             int z;
             if (loc.getX() == Integer.MAX_VALUE && loc.getZ() == Integer.MAX_VALUE) {
                 // center
-                if (getArea() instanceof SinglePlotArea) {
-                    x = 0;
-                    z = 0;
-                } else {
-                    CuboidRegion largest = plot.getLargestRegion();
-                    x = (largest.getMaximumPoint().getX() >> 1) - (largest.getMinimumPoint().getX() >> 1) + largest
-                            .getMinimumPoint()
-                            .getX();
-                    z = (largest.getMaximumPoint().getZ() >> 1) - (largest.getMinimumPoint().getZ() >> 1) + largest
-                            .getMinimumPoint()
-                            .getZ();
-                }
+                CuboidRegion largest = plot.getLargestRegion();
+                x = (largest.getMaximumPoint().getX() >> 1) - (largest.getMinimumPoint().getX() >> 1) + largest
+                        .getMinimumPoint()
+                        .getX();
+                z = (largest.getMaximumPoint().getZ() >> 1) - (largest.getMinimumPoint().getZ() >> 1) + largest
+                        .getMinimumPoint()
+                        .getZ();
             } else {
                 // specific
                 Location bot = plot.getBottomAbs();
@@ -1674,10 +1654,6 @@ public class Plot {
             return;
         }
         // Side
-        if (getArea() instanceof SinglePlotArea) {
-            int y = isLoaded() ? this.worldUtil.getHighestBlockSynchronous(plot.getWorldName(), 0, 0) + 1 : 63;
-            result.accept(Location.at(plot.getWorldName(), 0, y, 0, 0, 0));
-        }
         plot.getSide(result);
     }
 
@@ -1726,11 +1702,33 @@ public class Plot {
      */
     public void clearRatings() {
         Plot base = this.getBasePlot(false);
-        PlotSettings baseSettings = base.getSettings();
-        if (baseSettings.getRatings() != null && !baseSettings.getRatings().isEmpty()) {
-            DBFunc.deleteRatings(base);
-            baseSettings.setRatings(null);
+        DBFunc.deleteRatings(base);
+        base.getSettings().setRatings(new HashMap<>());
+    }
+
+    /** Load uncached ratings on a worker. Never issue a blocking database query on the server thread. */
+    public void loadRatings() {
+        Plot base = getBasePlot(false);
+        PlotSettings settings = base.getSettings();
+        if (!Settings.Enabled_Components.RATING_CACHE && !settings.ratingsLoaded()) {
+            settings.initializeRatings(DBFunc.getRatings(base));
         }
+    }
+
+    public void withRatings(Runnable action) {
+        Plot base = getBasePlot(false);
+        if (Settings.Enabled_Components.RATING_CACHE || base.getSettings().ratingsLoaded()) {
+            action.run();
+            return;
+        }
+        TaskManager.runTaskAsync(() -> {
+            base.loadRatings();
+            TaskManager.runTask(() -> {
+                if (base.getArea().getOwnedPlotAbs(base.getId()) == base && getBasePlot(false) == base) {
+                    action.run();
+                }
+            });
+        });
     }
 
     public Map<UUID, Boolean> getLikes() {
@@ -1760,7 +1758,7 @@ public class Plot {
 
     public boolean hasRatings() {
         Plot base = this.getBasePlot(false);
-        return base.settings != null && base.settings.getRatings() != null;
+        return base.settings != null && !base.settings.getRatings().isEmpty();
     }
 
     /**
@@ -2268,7 +2266,7 @@ public class Plot {
      */
     public boolean canClaim(@NonNull PlotPlayer<?> player) {
         // only check bounds if the plot is not part of a single plot area (the world does not exist before claiming)
-        if (!(area instanceof SinglePlotArea) && !WorldUtil.isValidLocation(getBottomAbs())) {
+        if (!WorldUtil.isValidLocation(getBottomAbs())) {
             return false;
         }
         PlotCluster cluster = this.getCluster();
@@ -2680,7 +2678,7 @@ public class Plot {
      */
     public void teleportPlayer(final PlotPlayer<?> player, TeleportCause cause, Consumer<Boolean> resultConsumer) {
         Plot plot = this.getBasePlot(false);
-        if ((getArea() == null || !(getArea() instanceof SinglePlotArea)) && !WorldUtil.isValidLocation(plot.getBottomAbs())) {
+        if (!WorldUtil.isValidLocation(plot.getBottomAbs())) {
             // prevent from teleporting into unsafe regions
             player.sendMessage(TranslatableCaption.of("border.denied"));
             resultConsumer.accept(false);
@@ -3111,16 +3109,6 @@ public class Plot {
      */
     public @NonNull FlagContainer getFlagContainer() {
         return this.flagContainer;
-    }
-
-    /**
-     * Get the plot comment container. This can be used to manage
-     * and access plot comments
-     *
-     * @return Plot comment container
-     */
-    public @NonNull PlotCommentContainer getPlotCommentContainer() {
-        return this.plotCommentContainer;
     }
 
     /**

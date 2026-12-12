@@ -22,10 +22,8 @@ import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotCluster;
 import com.plotsquared.core.plot.PlotId;
-import com.plotsquared.core.plot.comment.PlotComment;
 import com.plotsquared.core.plot.flag.PlotFlag;
 import com.plotsquared.core.util.task.RunnableVal;
-import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.HashMap;
 import java.util.List;
@@ -64,6 +62,12 @@ public interface AbstractDB {
      */
     void createPlotSafe(final Plot plot, final Runnable success, final Runnable failure);
 
+    /** Persist every plot before publishing any of them. Backends must not partially claim a batch. */
+    default void createPlotsSafe(List<Plot> plots, int grantCost, Runnable success, Runnable failure) {
+        if (grantCost == 0 && plots.size() == 1) createPlotSafe(plots.getFirst(), success, failure);
+        else failure.run();
+    }
+
     /**
      * Create tables.
      *
@@ -90,13 +94,6 @@ public interface AbstractDB {
      * @param plot the plot
      */
     void deleteDenied(Plot plot);
-
-    /**
-     * Deletes all comments from the plot.
-     *
-     * @param plot the plot
-     */
-    void deleteComments(Plot plot);
 
     void deleteRatings(Plot plot);
 
@@ -308,37 +305,6 @@ public interface AbstractDB {
      * @param value
      */
     void setRating(Plot plot, UUID rater, int value);
-
-    /**
-     * Removes the specified comment from the given plot.
-     *
-     * @param plot    the plot
-     * @param comment the comment to remove
-     */
-    void removeComment(Plot plot, PlotComment comment);
-
-    /**
-     * Clears the specified inbox on the given plot.
-     *
-     * @param plot  the plot
-     * @param inbox the inbox to clear
-     */
-    void clearInbox(Plot plot, String inbox);
-
-    /**
-     * Adds the specified comment to the given plot.
-     *
-     * @param plot    the plot
-     * @param comment the comment to add
-     */
-    void setComment(Plot plot, PlotComment comment);
-
-    /**
-     * Gets Plot comments.
-     *
-     * @param plot The Plot to get comments from
-     */
-    void getComments(@NonNull Plot plot, String inbox, RunnableVal<List<PlotComment>> whenDone);
 
     void createPlotAndSettings(Plot plot, Runnable whenDone);
 

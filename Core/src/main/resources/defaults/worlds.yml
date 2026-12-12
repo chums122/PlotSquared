@@ -1,0 +1,75 @@
+# Creative plot world
+# Keep configuration_version and the world name aligned with the server.
+# Changing dimensions or heights after generation can misalign existing builds.
+# plot.size is the side length in blocks, excluding roads and walls.
+# plot.height sets the floor level. filling goes underneath and floor goes on top.
+# auto_merge joins adjacent claims. create_signs places ownership signs.
+# wall.block and block_claimed mark free and owned plots when place_top_block is on.
+# road.width is in blocks. road.flags apply on roads, including item drops.
+# home.default sets the arrival point. nonmembers overrides it for visitors.
+# The side option puts arrivals at the edge of the plot.
+# schematic.on_claim pastes a build on claim. specify_on_claim allows a choice.
+# world.min_gen_height and max_gen_height control generation. min_height and max_height limit building.
+# border_size adds travel space in blocks beyond the claim boundary when border is enabled.
+# component_below_bedrock lets component edits reach the bedrock layer and below.
+# misc_spawn_unowned allows nonliving entities to spawn on unclaimed plots.
+# event.spawn controls spawn eggs, breeding and plugin spawns separately.
+# Natural spawns and mob spawners have their own switches.
+# flags set plot defaults. entity-cap limits the total and the other caps limit each category.
+configuration_version: v5
+worlds:
+  creative:
+    plot:
+      height: 62
+      biome: minecraft:forest
+      sign_material: PALE_OAK_WALL_SIGN
+      size: 256
+      filling: minecraft:stone
+      auto_merge: false
+      bedrock: true
+      create_signs: true
+      floor: minecraft:grass_block
+    wall:
+      filling: minecraft:light_gray_concrete
+      block_claimed: minecraft:smooth_quartz_slab
+      height: 62
+      block: minecraft:tuff_slab
+      place_top_block: true
+    misc_spawn_unowned: false
+    road:
+      block: minecraft:oak_planks
+      flags:
+        item-drop: false
+      height: 62
+      width: 7
+    home:
+      nonmembers: side
+      default: side
+    schematic:
+      specify_on_claim: false
+      on_claim: false
+      file: 'null'
+      schematics: []
+    world:
+      max_gen_height: 319
+      max_height: 320
+      gamemode: creative
+      min_gen_height: -64
+      min_height: -63
+      border: true
+      border_size: 256
+      component_below_bedrock: false
+    event:
+      spawn:
+        egg: false
+        breeding: false
+        custom: true
+    natural_mob_spawning: false
+    mob_spawner_spawning: false
+    flags:
+      entity-cap: 100
+      mob-cap: 30
+      animal-cap: 20
+      hostile-cap: 10
+      vehicle-cap: 10
+      misc-cap: 60

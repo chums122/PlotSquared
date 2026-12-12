@@ -2,14 +2,9 @@
 *.cmd
 *.sh
 *.prefs
-Core/build
 
 ### Maven ###
-/mvn
-/target/lib
-/target/maven-archiver
-/target/classes
-/target/maven-status
+target/
 pom.xml.tag
 pom.xml.releaseBackup
 pom.xml.versionsBackup
@@ -57,11 +52,6 @@ hs_err_pid*
 # .idea/sqlDataSources.xml
 # .idea/dynamic.xml
 # .idea/uiDesigner.xml
-
-# Gradle:
-# .idea/gradle.xml
-# .idea/libraries
-.gradle
 
 # Mongo Explorer plugin:
 # .idea/mongoSettings.xml
@@ -127,15 +117,11 @@ local.properties
 
 # STS (Spring Tool Suite)
 .springBeans
-/target/
 checkstyle.xml
 classes/
 *.bat
 
 # Other
 docs/
-build/
 
 .DS_Store
-# Ignore run folders
-run-*/

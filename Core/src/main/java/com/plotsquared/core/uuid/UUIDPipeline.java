@@ -319,8 +319,11 @@ public class UUIDPipeline {
                 }
             }
 
-            if (mappings.size() == requests.size()) {
-                this.consume(mappings);
+            // Cache real hits even when some requests fail. Never cache synthetic "unknown" names.
+            if (!mappings.isEmpty()) {
+                this.consume(List.copyOf(mappings));
+            }
+            if (remainingRequests.isEmpty()) {
                 return mappings;
             } else if (Settings.DEBUG) {
                 LOGGER.info("(UUID) Failed to find all usernames");
@@ -365,7 +368,10 @@ public class UUIDPipeline {
             if (service.canBeSynchronous()) {
                 final List<UUIDMapping> completedRequests = service.getUUIDs(remainingRequests);
                 for (final UUIDMapping mapping : completedRequests) {
-                    remainingRequests.remove(mapping.username());
+                    if (!remainingRequests.remove(mapping.username()) && !Settings.UUID.OFFLINE) {
+                        remainingRequests.stream().filter(mapping.username()::equalsIgnoreCase)
+                                .findFirst().ifPresent(remainingRequests::remove);
+                    }
                 }
                 mappings.addAll(completedRequests);
             } else {
@@ -380,7 +386,10 @@ public class UUIDPipeline {
             for (final UUIDService service : serviceList) {
                 final List<UUIDMapping> completedRequests = service.getUUIDs(remainingRequests);
                 for (final UUIDMapping mapping : completedRequests) {
-                    remainingRequests.remove(mapping.username());
+                    if (!remainingRequests.remove(mapping.username()) && !Settings.UUID.OFFLINE) {
+                        remainingRequests.stream().filter(mapping.username()::equalsIgnoreCase)
+                                .findFirst().ifPresent(remainingRequests::remove);
+                    }
                 }
                 mappings.addAll(completedRequests);
                 if (remainingRequests.isEmpty()) {
@@ -388,8 +397,11 @@ public class UUIDPipeline {
                 }
             }
 
-            if (mappings.size() == requests.size()) {
-                this.consume(mappings);
+            // Cache real hits even when some requests fail. Never cache synthetic "unknown" names.
+            if (!mappings.isEmpty()) {
+                this.consume(List.copyOf(mappings));
+            }
+            if (remainingRequests.isEmpty()) {
                 return mappings;
             } else if (Settings.DEBUG) {
                 LOGGER.info("(UUID) Failed to find all UUIDs");

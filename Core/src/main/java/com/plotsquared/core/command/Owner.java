@@ -48,7 +48,7 @@ import java.util.function.Consumer;
 @CommandDeclaration(command = "setowner",
         permission = "plots.admin.command.setowner",
         usage = "/plot setowner <player>",
-        aliases = {"owner", "so", "seto"},
+        aliases = {"owner"},
         category = CommandCategory.CLAIMING,
         requiredType = RequiredType.NONE,
         confirmation = true)

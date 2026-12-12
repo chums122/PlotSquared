@@ -18,15 +18,10 @@
  */
 package com.plotsquared.core.plot;
 
-import com.google.common.collect.ImmutableList;
 import com.plotsquared.core.location.BlockLoc;
 import com.plotsquared.core.location.Direction;
-import com.plotsquared.core.plot.comment.PlotComment;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -48,11 +43,8 @@ public class PlotSettings {
     /**
      * The ratings for a plot.
      */
-    private HashMap<UUID, Integer> ratings;
-    /**
-     * Plot comments.
-     */
-    private List<PlotComment> comments = null;
+    private volatile Map<UUID, Integer> ratings = new HashMap<>();
+    private volatile boolean ratingsLoaded;
     /**
      * Home Position.
      */
@@ -69,14 +61,23 @@ public class PlotSettings {
     }
 
     public Map<UUID, Integer> getRatings() {
-        if (this.ratings == null) {
-            this.ratings = new HashMap<>();
-        }
         return this.ratings;
     }
 
-    public void setRatings(HashMap<UUID, Integer> ratings) {
-        this.ratings = ratings;
+    public boolean ratingsLoaded() {
+        return ratingsLoaded;
+    }
+
+    public synchronized void setRatings(HashMap<UUID, Integer> ratings) {
+        this.ratings = ratings == null ? new HashMap<>() : ratings;
+        this.ratingsLoaded = ratings != null;
+    }
+
+    synchronized void initializeRatings(HashMap<UUID, Integer> stored) {
+        if (!ratingsLoaded) {
+            stored.putAll(ratings);
+            setRatings(stored);
+        }
     }
 
     public boolean setMerged(Direction direction, boolean merged) {
@@ -105,33 +106,6 @@ public class PlotSettings {
         this.position = position;
     }
 
-    public List<PlotComment> getComments(String inbox) {
-        if (this.comments == null) {
-            return Collections.emptyList();
-        }
-
-        return this.comments.stream().filter(comment -> comment.inbox().equals(inbox))
-                .collect(ImmutableList.toImmutableList());
-    }
-
-    boolean removeComment(PlotComment comment) {
-        if (this.comments == null) {
-            return false;
-        }
-        return this.comments.remove(comment);
-    }
-
-    void removeComments(List<PlotComment> comments) {
-        comments.forEach(this::removeComment);
-    }
-
-    void addComment(PlotComment comment) {
-        if (this.comments == null) {
-            this.comments = new ArrayList<>();
-        }
-        this.comments.add(comment);
-    }
-
     public boolean[] getMerged() {
         return this.merged;
     }
@@ -146,10 +120,6 @@ public class PlotSettings {
 
     public void setAlias(String alias) {
         this.alias = alias;
-    }
-
-    public void setComments(List<PlotComment> comments) {
-        this.comments = comments;
     }
 
 }

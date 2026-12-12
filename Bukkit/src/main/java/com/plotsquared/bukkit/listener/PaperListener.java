@@ -54,15 +54,11 @@ import io.papermc.paper.event.world.StructuresLocateEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import org.bukkit.Chunk;
-import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
-import org.bukkit.entity.Slime;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -84,11 +80,8 @@ import java.util.regex.Pattern;
 @SuppressWarnings("unused")
 public class PaperListener implements Listener {
 
-    private static final NamespacedKey ITEM = NamespacedKey.minecraft("item");
-    private static final NamespacedKey FISHING_BOBBER = NamespacedKey.minecraft("fishing_bobber");
 
     private final PlotAreaManager plotAreaManager;
-    private Chunk lastChunk;
 
     @Inject
     public PaperListener(final @NonNull PlotAreaManager plotAreaManager) {
@@ -125,7 +118,7 @@ public class PaperListener implements Listener {
         if (!Settings.Paper_Components.ENTITY_PATHING) {
             return;
         }
-        Slime slime = event.getEntity();
+        var slime = event.getEntity();
 
         Block b = slime.getTargetBlockExact(4);
         if (b == null) {
@@ -190,13 +183,6 @@ public class PaperListener implements Listener {
         if (event.getType() == EntityType.ARMOR_STAND) {
             return;
         }
-        // If entities are spawning... the chunk should be loaded?
-        Entity[] entities = event.getSpawnLocation().getChunk().getEntities();
-        if (entities.length >= Settings.Chunk_Processor.MAX_ENTITIES) {
-            event.setShouldAbortSpawn(true);
-            event.setCancelled(true);
-            return;
-        }
         CreatureSpawnEvent.SpawnReason reason = event.getReason();
         switch (reason.toString()) {
             case "DISPENSE_EGG", "EGG", "OCELOT_BABY", "SPAWNER_EGG" -> {
@@ -238,8 +224,7 @@ public class PaperListener implements Listener {
         Plot plot = location.getOwnedPlotAbs();
         if (plot == null) {
             EntityType type = event.getType();
-            // PreCreatureSpawnEvent **should** not be called for DROPPED_ITEM, just for the sake of consistency
-            if (type.getKey().equals(ITEM)) {
+            if (type == EntityType.ITEM) {
                 if (Settings.Enabled_Components.KILL_ROAD_ITEMS) {
                     event.setCancelled(true);
                 }
@@ -291,7 +276,8 @@ public class PaperListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (!Settings.Paper_Components.TILE_ENTITY_CHECK || !Settings.Enabled_Components.CHUNK_PROCESSOR) {
+        if (!Settings.Paper_Components.TILE_ENTITY_CHECK || !Settings.Enabled_Components.CHUNK_PROCESSOR
+                || Settings.Chunk_Processor.MAX_TILES < 0) {
             return;
         }
         if (!(event.getBlock().getState(false) instanceof TileState)) {
@@ -336,7 +322,7 @@ public class PaperListener implements Listener {
             return;
         }
         PlotPlayer<Player> pp = BukkitUtil.adapt((Player) shooter);
-        Plot plot = location.getOwnedPlot();
+        Plot plot = location.getPlot();
 
         if (plot == null) {
             if (!PlotFlagUtil.isAreaRoadFlagsAndFlagEquals(area, ProjectilesFlag.class, true) && !pp.hasPermission(
@@ -365,7 +351,7 @@ public class PaperListener implements Listener {
                 event.setCancelled(true);
             }
         } else if (!plot.isAdded(pp.getUUID())) {
-            if (entity.getType().getKey().equals(FISHING_BOBBER)) {
+            if (entity.getType() == EntityType.FISHING_BOBBER) {
                 if (plot.getFlag(FishingFlag.class)) {
                     return;
                 }
@@ -388,7 +374,7 @@ public class PaperListener implements Listener {
 
     @EventHandler
     public void onAsyncTabCompletion(final AsyncTabCompleteEvent event) {
-        if (!Settings.Paper_Components.ASYNC_TAB_COMPLETION) {
+        if (!Settings.Enabled_Components.COMMANDS || !Settings.Paper_Components.ASYNC_TAB_COMPLETION) {
             return;
         }
         String buffer = event.getBuffer();

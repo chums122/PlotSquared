@@ -52,8 +52,6 @@ import com.plotsquared.core.queue.GlobalBlockQueue;
 import com.plotsquared.core.queue.QueueCoordinator;
 import com.plotsquared.core.util.EventDispatcher;
 import com.plotsquared.core.util.MathMan;
-import com.plotsquared.core.util.MinecraftVersion;
-import com.plotsquared.core.util.PlotExpression;
 import com.plotsquared.core.util.RegionUtil;
 import com.plotsquared.core.util.StringMan;
 import com.plotsquared.core.util.task.TaskManager;
@@ -131,8 +129,6 @@ public abstract class PlotArea implements ComponentLike {
     private boolean mobSpawning = false;
     private boolean mobSpawnerSpawning = false;
     private BiomeType plotBiome = BiomeTypes.FOREST;
-    private boolean plotChat = true;
-    private boolean forcingPlotChat = false;
     private boolean schematicClaimSpecify = false;
     private boolean schematicOnClaim = false;
     private String schematicFile = "null";
@@ -149,11 +145,9 @@ public abstract class PlotArea implements ComponentLike {
     private int maxGenHeight = PlotSquared.platform().versionMaxHeight(); // Inclusive
     private int minGenHeight = PlotSquared.platform().versionMinHeight(); // Inclusive
     private GameMode gameMode = GameModes.CREATIVE;
-    private Map<String, PlotExpression> prices = new HashMap<>();
     private List<String> schematics = new ArrayList<>();
     private boolean worldBorder = false;
     private int borderSize = 1;
-    private boolean useEconomy = false;
     private int hash;
     private CuboidRegion region;
     private ConcurrentHashMap<String, Object> meta;
@@ -333,11 +327,7 @@ public abstract class PlotArea implements ComponentLike {
         this.mobSpawnerSpawning = config.getBoolean("mob_spawner_spawning");
         this.autoMerge = config.getBoolean("plot.auto_merge");
         this.allowSigns = config.getBoolean("plot.create_signs");
-        if (MinecraftVersion.current().isOlderOrEqualThan(13)) {
-            this.legacySignMaterial = config.getString("plot.legacy_sign_material");
-        } else {
-            this.signMaterial = config.getString("plot.sign_material");
-        }
+        this.signMaterial = config.getString("plot.sign_material");
         String biomeString = config.getString("plot.biome");
         if (!biomeString.startsWith("minecraft:")) {
             biomeString = "minecraft:" + biomeString;
@@ -349,21 +339,6 @@ public abstract class PlotArea implements ComponentLike {
         this.schematicClaimSpecify = config.getBoolean("schematic.specify_on_claim");
         this.schematics = new ArrayList<>(config.getStringList("schematic.schematics"));
         this.schematics.replaceAll(String::toLowerCase);
-        this.useEconomy = config.getBoolean("economy.use");
-        ConfigurationSection priceSection = config.getConfigurationSection("economy.prices");
-        if (this.useEconomy) {
-            this.prices = new HashMap<>();
-            for (String key : priceSection.getKeys(false)) {
-                String raw = priceSection.getString(key);
-                if (raw.contains("{arg}")) {
-                    raw = raw.replace("{arg}", "plots");
-                    priceSection.set(key, raw); // update if replaced
-                }
-                this.prices.put(key, PlotExpression.compile(raw, "plots"));
-            }
-        }
-        this.plotChat = config.getBoolean("chat.enabled");
-        this.forcingPlotChat = config.getBoolean("chat.forced");
         this.worldBorder = config.getBoolean("world.border");
         this.borderSize = config.getInt("world.border_size");
         this.maxBuildHeight = config.getInt("world.max_height");
@@ -478,22 +453,12 @@ public abstract class PlotArea implements ComponentLike {
         options.put("mob_spawner_spawning", this.isMobSpawnerSpawning());
         options.put("plot.auto_merge", this.isAutoMerge());
         options.put("plot.create_signs", this.allowSigns());
-        if (MinecraftVersion.current().isOlderOrEqualThan(13)) {
-            options.put("plot.legacy_sign_material", this.legacySignMaterial);
-        } else {
-            options.put("plot.sign_material", this.signMaterial());
-        }
+        options.put("plot.sign_material", this.signMaterial());
         options.put("plot.biome", "minecraft:forest");
         options.put("schematic.on_claim", this.isSchematicOnClaim());
         options.put("schematic.file", this.getSchematicFile());
         options.put("schematic.specify_on_claim", this.isSchematicClaimSpecify());
         options.put("schematic.schematics", this.getSchematics());
-        options.put("economy.use", this.useEconomy());
-        options.put("economy.prices.claim", 100);
-        options.put("economy.prices.merge", 100);
-        options.put("economy.prices.sell", 100);
-        options.put("chat.enabled", this.isPlotChat());
-        options.put("chat.forced", this.isForcingPlotChat());
         options.put("flags.default", null);
         options.put("event.spawn.egg", this.isSpawnEggs());
         options.put("event.spawn.custom", this.isSpawnCustom());
@@ -1260,15 +1225,6 @@ public abstract class PlotArea implements ComponentLike {
     }
 
     /**
-     * Get whether economy is enabled and used on this plot area or not.
-     *
-     * @return {@code true} if this plot area uses economy, {@code false} otherwise.
-     */
-    public boolean useEconomy() {
-        return useEconomy;
-    }
-
-    /**
      * Get whether the plot area is limited by a world border or not.
      *
      * @return {@code true} if the plot area has a world border, {@code false} otherwise.
@@ -1401,14 +1357,6 @@ public abstract class PlotArea implements ComponentLike {
 
     public BiomeType getPlotBiome() {
         return this.plotBiome;
-    }
-
-    public boolean isPlotChat() {
-        return this.plotChat;
-    }
-
-    public boolean isForcingPlotChat() {
-        return this.forcingPlotChat;
     }
 
     public boolean isSchematicClaimSpecify() {
@@ -1545,10 +1493,6 @@ public abstract class PlotArea implements ComponentLike {
 
     public GameMode getGameMode() {
         return this.gameMode;
-    }
-
-    public Map<String, PlotExpression> getPrices() {
-        return this.prices;
     }
 
     protected List<String> getSchematics() {

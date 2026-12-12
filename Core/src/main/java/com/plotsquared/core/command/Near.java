@@ -32,7 +32,6 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 @CommandDeclaration(command = "near",
-        aliases = "n",
         usage = "/plot near",
         category = CommandCategory.INFO,
         requiredType = RequiredType.PLAYER)

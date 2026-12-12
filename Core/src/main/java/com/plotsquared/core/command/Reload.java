@@ -35,7 +35,6 @@ import java.io.File;
 import java.util.Objects;
 
 @CommandDeclaration(command = "reload",
-        aliases = "rl",
         permission = "plots.admin.command.reload",
         usage = "/plot reload",
         category = CommandCategory.ADMINISTRATION)
@@ -61,7 +60,10 @@ public class Reload extends SubCommand {
         try {
             // The following won't affect world generation, as that has to be
             // loaded during startup unfortunately.
-            PlotSquared.get().setupConfigs();
+            if (!PlotSquared.get().setupConfigs()) {
+                player.sendMessage(TranslatableCaption.of("reload.reload_failed"));
+                return false;
+            }
             this.worldConfiguration = PlotSquared.get().getWorldConfiguration();
             this.worldFile = PlotSquared.get().getWorldsFile();
             PlotSquared.get().loadCaptionMap();

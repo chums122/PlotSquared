@@ -19,17 +19,14 @@
 package com.plotsquared.bukkit.listener;
 
 import com.google.inject.Inject;
-import com.plotsquared.bukkit.util.PaperSupport;
+import com.plotsquared.core.PlotSquared;
 import com.plotsquared.core.configuration.Settings;
+import com.plotsquared.core.generator.SquarePlotManager;
 import com.plotsquared.core.location.Location;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotId;
 import com.plotsquared.core.plot.PlotManager;
 import com.plotsquared.core.plot.world.PlotAreaManager;
-import com.plotsquared.core.plot.world.SinglePlotArea;
-import com.plotsquared.core.util.task.PlotSquaredTask;
-import com.plotsquared.core.util.task.TaskManager;
-import com.plotsquared.core.util.task.TaskTime;
 import org.bukkit.Chunk;
 import org.bukkit.Material;
 import org.bukkit.block.BlockState;
@@ -44,15 +41,14 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.checkerframework.checker.nullness.qual.NonNull;
-
-import java.util.Objects;
 
 @SuppressWarnings("unused")
 public class ChunkListener implements Listener {
 
     private final PlotAreaManager plotAreaManager;
-    private Chunk lastChunk;
 
     @Inject
     public ChunkListener(final @NonNull PlotAreaManager plotAreaManager) {
@@ -68,12 +64,17 @@ public class ChunkListener implements Listener {
         int z = chunkZ << 4;
         PlotArea area = plotAreaManager.getPlotArea(Location.at(world, x, 1, z));
         // Preserve chunks outside or crossing the boundary of a partial plot area.
-        if (area == null || !area.contains(x, z) || !area.contains(x + 15, z + 15)) {
+        if (area == null || !PlotSquared.get().canAutoTrim(area)
+                || !area.contains(x, z) || !area.contains(x + 15, z + 15)) {
             return true;
         }
 
         // A small or merged plot can intersect the chunk between its corners and center.
         PlotManager manager = area.getPlotManager();
+        if (manager instanceof SquarePlotManager square) {
+            return square.hasOwnedPlotInChunk(x, z);
+        }
+        // Custom layouts may not have a regular grid.
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 PlotId id = manager.getPlotId(x + dx, 1, z + dz);
@@ -90,15 +91,12 @@ public class ChunkListener implements Listener {
         Chunk chunk = event.getChunk();
         if (Settings.Chunk_Processor.AUTO_TRIM) {
             String world = chunk.getWorld().getName();
-            if ((!Settings.Enabled_Components.WORLDS || !SinglePlotArea.isSinglePlotWorld(world))
-                    && plotAreaManager.hasPlotArea(world) && !shouldSave(world, chunk.getX(), chunk.getZ())) {
+            if (plotAreaManager.hasPlotArea(world) && !shouldSave(world, chunk.getX(), chunk.getZ())) {
                 event.setSaveChunk(false);
                 return;
             }
         }
-        if (processChunk(event.getChunk(), true)) {
-            chunk.setForceLoaded(true);
-        }
+        processChunk(chunk, true);
     }
 
     @EventHandler
@@ -106,97 +104,102 @@ public class ChunkListener implements Listener {
         processChunk(event.getChunk(), false);
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onItemSpawn(ItemSpawnEvent event) {
         this.onInternalEntitySpawn(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPhysics(BlockPhysicsEvent event) {
-        if (Settings.Chunk_Processor.DISABLE_PHYSICS) {
+        if (Settings.Chunk_Processor.DISABLE_PHYSICS
+                && plotAreaManager.getPlotArea(com.plotsquared.bukkit.util.BukkitUtil.adapt(event.getBlock().getLocation())) != null) {
             event.setCancelled(true);
         }
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onEntitySpawn(CreatureSpawnEvent event) {
         this.onInternalEntitySpawn(event);
     }
 
     private void onInternalEntitySpawn(EntitySpawnEvent event) {
-        PaperSupport.getChunkAtAsync(event.getLocation()).thenAccept(chunk -> {
-            if (chunk == this.lastChunk) {
-                event.getEntity().remove();
-                event.setCancelled(true);
-                return;
-            }
-            if (!this.plotAreaManager.hasPlotArea(chunk.getWorld().getName())) {
-                return;
-            }
-            Entity[] entities = chunk.getEntities();
-            if (entities.length > Settings.Chunk_Processor.MAX_ENTITIES) {
-                event.getEntity().remove();
-                event.setCancelled(true);
-                this.lastChunk = chunk;
-            } else {
-                this.lastChunk = null;
-            }
-        });
+        int limit = Settings.Chunk_Processor.MAX_ENTITIES;
+        if (limit < 0) {
+            return;
+        }
+        var location = event.getLocation();
+        if (!plotAreaManager.hasPlotArea(location.getWorld().getName())) {
+            return;
+        }
+        // Avoid allocating a chunk entity array when the entire world fits below the cap.
+        if (location.getWorld().getEntityCount() >= limit
+                && location.getChunk().getEntities().length >= limit) {
+            event.setCancelled(true);
+        }
     }
 
     private void cleanChunk(final Chunk chunk) {
-        final int currentIndex = TaskManager.index.incrementAndGet();
-        PlotSquaredTask task = TaskManager.runTaskRepeat(() -> {
-            if (!chunk.isLoaded()) {
-                Objects.requireNonNull(TaskManager.removeTask(currentIndex)).cancel();
-                chunk.unload(true);
-                return;
-            }
-            BlockState[] tiles = getTiles(chunk);
-            if (tiles.length == 0) {
-                Objects.requireNonNull(TaskManager.removeTask(currentIndex)).cancel();
-                chunk.unload(true);
-                return;
-            }
-            long start = System.currentTimeMillis();
-            int i = 0;
-            while (System.currentTimeMillis() - start < 250) {
-                if (i >= tiles.length - Settings.Chunk_Processor.MAX_TILES) {
-                    Objects.requireNonNull(TaskManager.removeTask(currentIndex)).cancel();
-                    chunk.unload(true);
-                    return;
+        // A plugin ticket is temporary and does not change an administrator's force-load flag.
+        var plugin = (Plugin) PlotSquared.platform();
+        boolean addedTicket = chunk.addPluginChunkTicket(plugin);
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                try {
+                    int limit = Settings.Chunk_Processor.MAX_TILES;
+                    if (chunk.isLoaded() && limit >= 0) {
+                        BlockState[] tiles = getTiles(chunk);
+                        int excess = tiles.length - limit;
+                        for (int i = 0; i < Math.min(excess, 64); i++) {
+                            tiles[i].getBlock().setType(Material.AIR, false);
+                        }
+                        if (excess > 64) {
+                            return;
+                        }
+                    }
+                } catch (RuntimeException error) {
+                    finish();
+                    throw error;
                 }
-                tiles[i].getBlock().setType(Material.AIR, false);
-                i++;
+                finish();
             }
-        }, TaskTime.ticks(5L));
-        TaskManager.addTask(task, currentIndex);
+
+            private void finish() {
+                cancel();
+                if (addedTicket) {
+                    chunk.removePluginChunkTicket(plugin);
+                }
+            }
+        }.runTaskTimer(plugin, 5L, 5L);
     }
 
     public boolean processChunk(Chunk chunk, boolean unload) {
-        if (!this.plotAreaManager.hasPlotArea(chunk.getWorld().getName())) {
+        int entityLimit = Settings.Chunk_Processor.MAX_ENTITIES;
+        int tileLimit = Settings.Chunk_Processor.MAX_TILES;
+        if ((entityLimit < 0 && tileLimit < 0) || !plotAreaManager.hasPlotArea(chunk.getWorld().getName())) {
             return false;
         }
-        Entity[] entities = chunk.getEntities();
-        BlockState[] tiles = getTiles(chunk);
-        if (entities.length > Settings.Chunk_Processor.MAX_ENTITIES) {
-            int toRemove = entities.length - Settings.Chunk_Processor.MAX_ENTITIES;
-            int index = 0;
-            while (toRemove > 0 && index < entities.length) {
-                final Entity entity = entities[index++];
-                if (!(entity instanceof Player)) {
-                    entity.remove();
+        if (entityLimit >= 0 && chunk.getWorld().getEntityCount() > entityLimit) {
+            Entity[] entities = chunk.getEntities();
+            int toRemove = entities.length - entityLimit;
+            for (int i = 0; i < entities.length && toRemove > 0; i++) {
+                if (!(entities[i] instanceof Player)) {
+                    entities[i].remove();
                     toRemove--;
                 }
             }
         }
-        if (tiles.length > Settings.Chunk_Processor.MAX_TILES) {
+        if (tileLimit < 0) {
+            return false;
+        }
+        BlockState[] tiles = getTiles(chunk);
+        if (tiles.length > tileLimit) {
             if (unload) {
                 cleanChunk(chunk);
                 return true;
             }
 
-            for (int i = 0; i < (tiles.length - Settings.Chunk_Processor.MAX_TILES); i++) {
+            for (int i = 0; i < (tiles.length - tileLimit); i++) {
                 tiles[i].getBlock().setType(Material.AIR, false);
             }
         }
@@ -204,7 +207,7 @@ public class ChunkListener implements Listener {
     }
 
     private static BlockState[] getTiles(Chunk chunk) {
-        return PaperSupport.isPaper() ? chunk.getTileEntities(false) : chunk.getTileEntities();
+        return chunk.getTileEntities(false);
     }
 
 }

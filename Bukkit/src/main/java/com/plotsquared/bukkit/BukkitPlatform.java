@@ -40,37 +40,26 @@ import com.plotsquared.bukkit.listener.PaperListener;
 import com.plotsquared.bukkit.listener.PlayerEventListener;
 import com.plotsquared.bukkit.listener.PlayerEventListener1201;
 import com.plotsquared.bukkit.listener.ProjectileEventListener;
-import com.plotsquared.bukkit.listener.ServerListener;
-import com.plotsquared.bukkit.listener.SingleWorldListener;
-import com.plotsquared.bukkit.listener.SpigotListener;
 import com.plotsquared.bukkit.listener.WorldEvents;
 import com.plotsquared.bukkit.placeholder.PAPIPlaceholders;
 import com.plotsquared.bukkit.placeholder.PlaceholderFormatter;
 import com.plotsquared.bukkit.player.BukkitPlayerManager;
 import com.plotsquared.bukkit.util.BukkitUtil;
 import com.plotsquared.bukkit.util.BukkitWorld;
-import com.plotsquared.bukkit.util.PaperSupport;
-import com.plotsquared.bukkit.util.SetGenCB;
 import com.plotsquared.bukkit.util.TranslationUpdateManager;
-import com.plotsquared.bukkit.util.UpdateUtility;
 import com.plotsquared.bukkit.util.task.BukkitTaskManager;
 import com.plotsquared.bukkit.util.task.PaperTimeConverter;
-import com.plotsquared.bukkit.util.task.SpigotTimeConverter;
-import com.plotsquared.bukkit.uuid.EssentialsUUIDService;
 import com.plotsquared.bukkit.uuid.LuckPermsUUIDService;
 import com.plotsquared.bukkit.uuid.OfflinePlayerUUIDService;
 import com.plotsquared.bukkit.uuid.PaperUUIDService;
-import com.plotsquared.bukkit.uuid.SQLiteUUIDService;
 import com.plotsquared.bukkit.uuid.SquirrelIdUUIDService;
 import com.plotsquared.core.PlotPlatform;
 import com.plotsquared.core.PlotSquared;
 import com.plotsquared.core.backup.BackupManager;
-import com.plotsquared.core.components.ComponentPresetManager;
 import com.plotsquared.core.configuration.ConfigurationNode;
 import com.plotsquared.core.configuration.ConfigurationSection;
 import com.plotsquared.core.configuration.ConfigurationUtil;
 import com.plotsquared.core.configuration.Settings;
-import com.plotsquared.core.configuration.Storage;
 import com.plotsquared.core.configuration.caption.ChatFormatter;
 import com.plotsquared.core.configuration.file.YamlConfiguration;
 import com.plotsquared.core.database.DBFunc;
@@ -78,7 +67,6 @@ import com.plotsquared.core.events.RemoveRoadEntityEvent;
 import com.plotsquared.core.events.Result;
 import com.plotsquared.core.generator.GeneratorWrapper;
 import com.plotsquared.core.generator.IndependentPlotGenerator;
-import com.plotsquared.core.generator.SingleWorldGenerator;
 import com.plotsquared.core.inject.annotations.BackgroundPipeline;
 import com.plotsquared.core.inject.annotations.DefaultGenerator;
 import com.plotsquared.core.inject.annotations.ImpromptuPipeline;
@@ -90,23 +78,14 @@ import com.plotsquared.core.listener.WESubscriber;
 import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
-import com.plotsquared.core.plot.PlotAreaTerrainType;
-import com.plotsquared.core.plot.PlotAreaType;
 import com.plotsquared.core.plot.PlotId;
-import com.plotsquared.core.plot.comment.CommentManager;
-import com.plotsquared.core.plot.flag.implementations.ServerPlotFlag;
 import com.plotsquared.core.plot.world.PlotAreaManager;
-import com.plotsquared.core.plot.world.SinglePlotArea;
-import com.plotsquared.core.plot.world.SinglePlotAreaManager;
 import com.plotsquared.core.setup.PlotAreaBuilder;
 import com.plotsquared.core.setup.SettingsNodesWrapper;
 import com.plotsquared.core.util.EventDispatcher;
-import com.plotsquared.core.util.FileUtils;
 import com.plotsquared.core.util.MinecraftVersion;
 import com.plotsquared.core.util.PlatformWorldManager;
 import com.plotsquared.core.util.PlayerManager;
-import com.plotsquared.core.util.PremiumVerification;
-import com.plotsquared.core.util.ReflectionUtils;
 import com.plotsquared.core.util.SetupUtils;
 import com.plotsquared.core.util.WorldUtil;
 import com.plotsquared.core.util.task.TaskManager;
@@ -121,11 +100,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bstats.bukkit.Metrics;
-import org.bstats.charts.DrilldownPie;
-import org.bstats.charts.SimplePie;
 import org.bukkit.Bukkit;
-import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
@@ -137,44 +112,29 @@ import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.incendo.serverlib.ServerLib;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 
-import static com.plotsquared.core.util.PremiumVerification.getDownloadID;
-import static com.plotsquared.core.util.PremiumVerification.getResourceID;
-import static com.plotsquared.core.util.PremiumVerification.getUserID;
-import static com.plotsquared.core.util.ReflectionUtils.getRefClass;
 
 @SuppressWarnings("unused")
 @Singleton
 public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPlatform<Player> {
 
     private static final Logger LOGGER = LogManager.getLogger("PlotSquared/" + BukkitPlatform.class.getSimpleName());
-    private static final int BSTATS_ID = 1404;
 
     static {
         try {
@@ -183,12 +143,7 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
         }
     }
 
-    private int[] version;
     private String pluginName;
-    private SingleWorldListener singleWorldListener;
-    private Method methodUnloadChunk0;
-    private boolean methodUnloadSetup = false;
-    private boolean metricsStarted;
     private boolean faweHook = false;
 
     private Injector injector;
@@ -217,26 +172,12 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
     private UUIDPipeline backgroundPipeline;
     @Inject
     private PlatformWorldManager<World> worldManager;
-    private Locale serverLocale;
 
     @SuppressWarnings("StringSplitter")
     @Override
     public int @NonNull [] serverVersion() {
-        if (this.version == null) {
-            try {
-                this.version = new int[3];
-                String[] split = Bukkit.getBukkitVersion().split("-")[0].split("\\.");
-                this.version[0] = Integer.parseInt(split[0]);
-                this.version[1] = Integer.parseInt(split[1]);
-                if (split.length == 3) {
-                    this.version[2] = Integer.parseInt(split[2]);
-                }
-            } catch (NumberFormatException e) {
-                e.printStackTrace();
-                return new int[]{1, 13, 0};
-            }
-        }
-        return this.version;
+        String[] parts = Bukkit.getMinecraftVersion().split("\\.");
+        return new int[]{Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), parts.length > 2 ? Integer.parseInt(parts[2]) : 0};
     }
 
     @Override
@@ -246,12 +187,12 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
 
     @Override
     public int versionMinHeight() {
-        return minecraftVersion().isNewerOrEqualThan(MinecraftVersion.CAVES_AND_CLIFFS_2) ? -64 : 0;
+        return -64;
     }
 
     @Override
     public int versionMaxHeight() {
-        return minecraftVersion().isNewerOrEqualThan(MinecraftVersion.CAVES_AND_CLIFFS_2) ? 319 : 255;
+        return 319;
     }
 
     @Override
@@ -269,16 +210,9 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
     public void onEnable() {
         this.pluginName = getDescription().getName();
 
-        final TaskTime.TimeConverter timeConverter;
-        if (PaperSupport.isPaper()) {
-            timeConverter = new PaperTimeConverter();
-        } else {
-            timeConverter = new SpigotTimeConverter();
-        }
-
         // Stuff that needs to be created before the PlotSquared instance
         PlotPlayer.registerConverter(Player.class, BukkitUtil::adapt);
-        TaskManager.setPlatformImplementation(new BukkitTaskManager(this, timeConverter));
+        TaskManager.setPlatformImplementation(new BukkitTaskManager(this, new PaperTimeConverter()));
 
         final PlotSquared plotSquared = new PlotSquared(this, "Bukkit");
 
@@ -290,8 +224,7 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                     Class.forName("com.fastasyncworldedit.bukkit.regions.plotsquared.FaweQueueCoordinator");
                     faweHook = true;
                 } catch (Exception ignored) {
-                    LOGGER.error("Incompatible version of FastAsyncWorldEdit to enable hook, please upgrade: https://ci.athion" +
-                            ".net/job/FastAsyncWorldEdit/");
+                    LOGGER.error("Cannot enable the FastAsyncWorldEdit hook. Please update FastAsyncWorldEdit.");
                 }
             }
         }
@@ -315,28 +248,13 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
             throw new RuntimeException(e);
         }
 
-        this.serverLocale = Locale.forLanguageTag(Settings.Enabled_Components.DEFAULT_LOCALE);
-
-        if (PremiumVerification.isPremium() && Settings.Enabled_Components.UPDATE_NOTIFICATIONS) {
-            injector.getInstance(UpdateUtility.class).updateChecker();
-        }
-
-        if (PremiumVerification.isPremium()) {
-            LOGGER.info("PlotSquared version licensed to Spigot user {}", getUserID());
-            LOGGER.info("https://www.spigotmc.org/resources/{}", getResourceID());
-            LOGGER.info("Download ID: {}", getDownloadID());
-            LOGGER.info("Thanks for supporting us :)");
-        } else {
-            LOGGER.info("Couldn't verify purchase :(");
-        }
-
         // Database
         if (Settings.Enabled_Components.DATABASE) {
             plotSquared.setupDatabase();
         }
 
         // Check if we need to convert old flag values, etc
-        if (!plotSquared.getConfigurationVersion().equalsIgnoreCase("v5")) {
+        if (DBFunc.dbManager != null && !plotSquared.getConfigurationVersion().equalsIgnoreCase("v5")) {
             // Perform upgrade
             if (DBFunc.dbManager.convertFlags()) {
                 LOGGER.info("Flags were converted successfully!");
@@ -349,12 +267,10 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
             }
         }
 
-        // Comments
-        CommentManager.registerDefaultInboxes();
-
         // Do stuff that was previously done in PlotSquared
         // Kill entities
-        if (Settings.Enabled_Components.KILL_ROAD_MOBS || Settings.Enabled_Components.KILL_ROAD_VEHICLES) {
+        if (Settings.Enabled_Components.KILL_ROAD_MOBS || Settings.Enabled_Components.KILL_ROAD_VEHICLES
+                || Settings.Enabled_Components.KILL_ROAD_ITEMS) {
             this.runEntityTask();
         }
 
@@ -364,35 +280,23 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                 WorldEdit.getInstance().getEventBus().register(this.injector().getInstance(WESubscriber.class));
                 LOGGER.info("{} hooked into WorldEdit", this.pluginName());
             } catch (Throwable e) {
-                LOGGER.error(
-                        "Incompatible version of WorldEdit, please upgrade: https://builds.enginehub.org/job/worldedit?branch=master");
+                LOGGER.error("Cannot enable WorldEdit restrictions. Please update WorldEdit.");
             }
         }
 
         if (Settings.Enabled_Components.EVENTS) {
             getServer().getPluginManager().registerEvents(injector().getInstance(PlayerEventListener.class), this);
-            if (minecraftVersion().isNewerOrEqualThan(21, 1)) {
-                getServer().getPluginManager().registerEvents(injector().getInstance(ProjectileEventListener1211.class), this);
-            }
-            if (minecraftVersion().isNewerOrEqualThan(20, 1)) {
-                getServer().getPluginManager().registerEvents(injector().getInstance(PlayerEventListener1201.class), this);
-            }
+            getServer().getPluginManager().registerEvents(injector().getInstance(ProjectileEventListener1211.class), this);
+            getServer().getPluginManager().registerEvents(injector().getInstance(PlayerEventListener1201.class), this);
             getServer().getPluginManager().registerEvents(injector().getInstance(BlockEventListener.class), this);
             if (Settings.HIGH_FREQUENCY_LISTENER) {
                 getServer().getPluginManager().registerEvents(injector().getInstance(HighFreqBlockEventListener.class), this);
             }
-            if (minecraftVersion().isNewerOrEqualThan(MinecraftVersion.CAVES_AND_CLIFFS)) {
-                getServer().getPluginManager().registerEvents(injector().getInstance(BlockEventListener117.class), this);
-            }
+            getServer().getPluginManager().registerEvents(injector().getInstance(BlockEventListener117.class), this);
             getServer().getPluginManager().registerEvents(injector().getInstance(EntityEventListener.class), this);
             getServer().getPluginManager().registerEvents(injector().getInstance(ProjectileEventListener.class), this);
-            getServer().getPluginManager().registerEvents(injector().getInstance(ServerListener.class), this);
             getServer().getPluginManager().registerEvents(injector().getInstance(EntitySpawnListener.class), this);
-            if (PaperSupport.isPaper() && Settings.Paper_Components.PAPER_LISTENERS) {
-                getServer().getPluginManager().registerEvents(injector().getInstance(PaperListener.class), this);
-            } else {
-                getServer().getPluginManager().registerEvents(injector().getInstance(SpigotListener.class), this);
-            }
+            getServer().getPluginManager().registerEvents(injector().getInstance(PaperListener.class), this);
             this.plotListener.startRunnable();
         }
 
@@ -409,14 +313,6 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
 
         // Permissions
         this.permissionHandler().initialize();
-
-        if (Settings.Enabled_Components.COMPONENT_PRESETS) {
-            try {
-                injector().getInstance(ComponentPresetManager.class);
-            } catch (final Exception e) {
-                LOGGER.error("Failed to initialize the preset system", e);
-            }
-        }
 
         // World generators:
         final ConfigurationSection section = this.worldConfiguration.getConfigurationSection("worlds");
@@ -444,7 +340,7 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                                     this.pluginName()
                             );
                             LOGGER.warn(
-                                    "- Are you trying to delete this world? Remember to remove it from the worlds.yml, bukkit.yml and multiverse worlds.yml");
+                                    "- If deleting this world, remove it from worlds.yml and bukkit.yml.");
                             LOGGER.warn("- Your world management plugin may be faulty (or non existent)");
                             LOGGER.warn("- The named world is not a plot world");
                             LOGGER.warn("This message may also be a false positive and could be ignored.");
@@ -467,13 +363,16 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
         this.impromptuPipeline.registerConsumer(cacheUUIDService);
         this.backgroundPipeline.registerConsumer(cacheUUIDService);
 
-        // Now, if the server is in offline mode we can only use profiles and direct UUID
-        // access, and so we skip the player profile stuff as well as SquirrelID (Mojang lookups)
         if (Settings.UUID.OFFLINE) {
             final OfflineModeUUIDService offlineModeUUIDService = new OfflineModeUUIDService();
             this.impromptuPipeline.registerService(offlineModeUUIDService);
             this.backgroundPipeline.registerService(offlineModeUUIDService);
             LOGGER.info("(UUID) Using the offline mode UUID service");
+        } else if (Settings.UUID.SERVICE_LUCKPERMS && Bukkit.getPluginManager().getPlugin("LuckPerms") != null) {
+            final LuckPermsUUIDService luckPerms = new LuckPermsUUIDService();
+            this.impromptuPipeline.registerService(luckPerms);
+            this.backgroundPipeline.registerService(luckPerms);
+            LOGGER.info("(UUID) Checking LuckPerms before server profiles and Mojang");
         }
 
         if (Settings.UUID.SERVICE_BUKKIT) {
@@ -482,84 +381,28 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
             this.backgroundPipeline.registerService(offlinePlayerUUIDService);
         }
 
-        final SQLiteUUIDService sqLiteUUIDService = new SQLiteUUIDService("user_cache.db");
-
-        final SQLiteUUIDService legacyUUIDService;
-        if (Settings.UUID.LEGACY_DATABASE_SUPPORT && FileUtils
-                .getFile(PlotSquared.platform().getDirectory(), "usercache.db")
-                .exists()) {
-            legacyUUIDService = new SQLiteUUIDService("usercache.db");
-        } else {
-            legacyUUIDService = null;
-        }
-
-        final LuckPermsUUIDService luckPermsUUIDService;
-        if (Settings.UUID.SERVICE_LUCKPERMS && Bukkit.getPluginManager().getPlugin("LuckPerms") != null) {
-            luckPermsUUIDService = new LuckPermsUUIDService();
-            LOGGER.info("(UUID) Using LuckPerms as a complementary UUID service");
-        } else {
-            luckPermsUUIDService = null;
-        }
-
-        final EssentialsUUIDService essentialsUUIDService;
-        if (Settings.UUID.SERVICE_ESSENTIALSX && Bukkit.getPluginManager().getPlugin("Essentials") != null) {
-            essentialsUUIDService = new EssentialsUUIDService();
-            LOGGER.info("(UUID) Using EssentialsX as a complementary UUID service");
-        } else {
-            essentialsUUIDService = null;
-        }
-
         if (!Settings.UUID.OFFLINE) {
             // If running Paper we'll also try to use their profiles
-            if (Bukkit.getOnlineMode() && PaperSupport.isPaper() && Settings.UUID.SERVICE_PAPER) {
+            if (Bukkit.getOnlineMode() && Settings.UUID.SERVICE_PAPER) {
                 final PaperUUIDService paperUUIDService = new PaperUUIDService();
                 this.impromptuPipeline.registerService(paperUUIDService);
                 this.backgroundPipeline.registerService(paperUUIDService);
                 LOGGER.info("(UUID) Using Paper as a complementary UUID service");
             }
 
-            this.impromptuPipeline.registerService(sqLiteUUIDService);
-            this.backgroundPipeline.registerService(sqLiteUUIDService);
-            this.impromptuPipeline.registerConsumer(sqLiteUUIDService);
-            this.backgroundPipeline.registerConsumer(sqLiteUUIDService);
-
-            if (legacyUUIDService != null) {
-                this.impromptuPipeline.registerService(legacyUUIDService);
-                this.backgroundPipeline.registerService(legacyUUIDService);
-            }
-
-            // Plugin providers
-            if (luckPermsUUIDService != null) {
-                this.impromptuPipeline.registerService(luckPermsUUIDService);
-                this.backgroundPipeline.registerService(luckPermsUUIDService);
-            }
-            if (essentialsUUIDService != null) {
-                this.impromptuPipeline.registerService(essentialsUUIDService);
-                this.backgroundPipeline.registerService(essentialsUUIDService);
-            }
-
-            if (Settings.UUID.IMPROMPTU_SERVICE_MOJANG_API) {
+            if (Settings.UUID.IMPROMPTU_SERVICE_MOJANG_API && Settings.UUID.IMPROMPTU_LIMIT > 0) {
                 final SquirrelIdUUIDService impromptuMojangService = new SquirrelIdUUIDService(Settings.UUID.IMPROMPTU_LIMIT);
                 this.impromptuPipeline.registerService(impromptuMojangService);
             }
-            final SquirrelIdUUIDService backgroundMojangService = new SquirrelIdUUIDService(Settings.UUID.BACKGROUND_LIMIT);
-            this.backgroundPipeline.registerService(backgroundMojangService);
-        } else {
-            this.impromptuPipeline.registerService(sqLiteUUIDService);
-            this.backgroundPipeline.registerService(sqLiteUUIDService);
-            this.impromptuPipeline.registerConsumer(sqLiteUUIDService);
-            this.backgroundPipeline.registerConsumer(sqLiteUUIDService);
-
-            if (legacyUUIDService != null) {
-                this.impromptuPipeline.registerService(legacyUUIDService);
-                this.backgroundPipeline.registerService(legacyUUIDService);
+            if (Settings.UUID.BACKGROUND_LIMIT > 0) {
+                this.backgroundPipeline.registerService(new SquirrelIdUUIDService(Settings.UUID.BACKGROUND_LIMIT));
             }
         }
 
         this.impromptuPipeline.storeImmediately("*", DBFunc.EVERYONE);
 
         if (Settings.UUID.BACKGROUND_CACHING_ENABLED) {
-            this.startUuidCaching(sqLiteUUIDService, cacheUUIDService);
+            this.startUuidCaching();
         }
 
         if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
@@ -568,18 +411,6 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                 ChatFormatter.formatters.add(injector().getInstance(PlaceholderFormatter.class));
             }
             LOGGER.info("PlotSquared hooked into PlaceholderAPI");
-        }
-
-        this.startMetrics();
-
-        if (Settings.Enabled_Components.WORLDS) {
-            TaskManager.getPlatformImplementation().taskRepeat(this::unload, TaskTime.seconds(10L));
-            try {
-                singleWorldListener = injector().getInstance(SingleWorldListener.class);
-                Bukkit.getPluginManager().registerEvents(singleWorldListener, this);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
         }
 
         // Clean up potential memory leak
@@ -594,100 +425,9 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                 getLogger().warning("Failed to clean up players: " + e.getMessage());
             }
         }, 100L, 100L);
-
-        // Check if we are in a safe environment
-        ServerLib.checkUnsafeForks();
     }
 
-    private void unload() {
-        if (!this.methodUnloadSetup) {
-            this.methodUnloadSetup = true;
-            try {
-                ReflectionUtils.RefClass classCraftWorld = getRefClass("{cb}.CraftWorld");
-                this.methodUnloadChunk0 = classCraftWorld.getRealClass().getDeclaredMethod(
-                        "unloadChunk0",
-                        int.class,
-                        int.class,
-                        boolean.class
-                );
-                this.methodUnloadChunk0.setAccessible(true);
-            } catch (Throwable event) {
-                event.printStackTrace();
-            }
-        }
-
-        if (this.plotAreaManager instanceof SinglePlotAreaManager) {
-            long start = System.currentTimeMillis();
-            final SinglePlotArea area = ((SinglePlotAreaManager) this.plotAreaManager).getArea();
-
-            outer:
-            for (final World world : Bukkit.getWorlds()) {
-                final String name = world.getName();
-                final char char0 = name.charAt(0);
-                if (!Character.isDigit(char0) && char0 != '-') {
-                    continue;
-                }
-
-                if (!world.getPlayers().isEmpty()) {
-                    continue;
-                }
-
-                PlotId id;
-                try {
-                    id = PlotId.fromString(name);
-                } catch (IllegalArgumentException ignored) {
-                    continue;
-                }
-                final Plot plot = area.getOwnedPlot(id);
-                if (plot != null) {
-                    if (!plot.getFlag(ServerPlotFlag.class) || PlotSquared
-                            .platform()
-                            .playerManager()
-                            .getPlayerIfExists(plot.getOwner()) == null) {
-                        if (world.getKeepSpawnInMemory()) {
-                            world.setKeepSpawnInMemory(false);
-                            return;
-                        }
-                        final Chunk[] chunks = world.getLoadedChunks();
-                        if (chunks.length == 0) {
-                            if (!Bukkit.unloadWorld(world, true)) {
-                                LOGGER.warn("Failed to unload {}", world.getName());
-                            }
-                            return;
-                        } else {
-                            int index = 0;
-                            do {
-                                final Chunk chunkI = chunks[index++];
-                                boolean result;
-                                if (methodUnloadChunk0 != null) {
-                                    try {
-                                        result = (boolean) methodUnloadChunk0.invoke(world, chunkI.getX(), chunkI.getZ(), true);
-                                    } catch (Throwable e) {
-                                        methodUnloadChunk0 = null;
-                                        e.printStackTrace();
-                                        continue outer;
-                                    }
-                                } else {
-                                    result = world.unloadChunk(chunkI.getX(), chunkI.getZ(), true);
-                                }
-                                if (!result) {
-                                    continue outer;
-                                }
-                                if (System.currentTimeMillis() - start > 5) {
-                                    return;
-                                }
-                            } while (index < chunks.length);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private void startUuidCaching(
-            final @NonNull SQLiteUUIDService sqLiteUUIDService,
-            final @NonNull CacheUUIDService cacheUUIDService
-    ) {
+    private void startUuidCaching() {
         // Record all unique UUID's and put them into a queue
         final Set<UUID> uuidSet = new HashSet<>();
         PlotSquared.get().forEachPlotRaw(plot -> {
@@ -696,18 +436,20 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
             uuidSet.addAll(plot.getTrusted());
             uuidSet.addAll(plot.getDenied());
         });
+        uuidSet.remove(null);
+        uuidSet.remove(DBFunc.EVERYONE);
+        uuidSet.remove(DBFunc.SERVER);
         final Queue<UUID> uuidQueue = new LinkedBlockingQueue<>(uuidSet);
+        final int batchSize = Settings.UUID.BACKGROUND_LIMIT > 0 ? Settings.UUID.BACKGROUND_LIMIT : 200;
 
         LOGGER.info("(UUID) {} UUIDs will be cached", uuidQueue.size());
 
-        Executors.newSingleThreadScheduledExecutor().schedule(() -> {
-            // Begin by reading all the SQLite cache at once
-            cacheUUIDService.accept(sqLiteUUIDService.getAll());
+        TaskManager.runTaskLaterAsync(() -> {
             // Now fetch names for all known UUIDs
             final int totalSize = uuidQueue.size();
             int read = 0;
-            LOGGER.info("(UUID) PlotSquared will fetch UUIDs in groups of {}", Settings.UUID.BACKGROUND_LIMIT);
-            final List<UUID> uuidList = new ArrayList<>(Settings.UUID.BACKGROUND_LIMIT);
+            LOGGER.info("(UUID) PlotSquared will fetch UUIDs in groups of {}", batchSize);
+            final List<UUID> uuidList = new ArrayList<>(Math.min(totalSize, batchSize));
 
             // Used to indicate that the second retrieval has been attempted
             boolean secondRun = false;
@@ -722,7 +464,7 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                     // fresh batch
                     secondRun = false;
                     // Populate the request list
-                    for (int i = 0; i < Settings.UUID.BACKGROUND_LIMIT && !uuidQueue.isEmpty(); i++) {
+                    for (int i = 0; i < batchSize && !uuidQueue.isEmpty(); i++) {
                         uuidList.add(uuidQueue.poll());
                         read++;
                     }
@@ -732,7 +474,8 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                     secondRun = true;
                 }
                 try {
-                    PlotSquared.get().getBackgroundUUIDPipeline().getNames(uuidList).get();
+                    if (uuidList.isEmpty()) break;
+                    this.backgroundPipeline.getNames(uuidList).get();
                     // Clear the list if we successfully index all the names
                     uuidList.clear();
                     // Print progress
@@ -740,18 +483,25 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                     if (Settings.DEBUG) {
                         LOGGER.info("(UUID) PlotSquared has cached {} of UUIDs", String.format("%.1f%%", percentage));
                     }
-                } catch (final InterruptedException | ExecutionException e) {
-                    LOGGER.error("(UUID) Failed to retrieve last batch. Will try again", e);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (ExecutionException e) {
+                    LOGGER.error("(UUID) Failed to retrieve UUID batch", e);
                 }
             }
             LOGGER.info("(UUID) PlotSquared has cached all UUIDs");
-        }, 10, TimeUnit.SECONDS);
+        }, TaskTime.seconds(10L));
     }
 
     @Override
     public void onDisable() {
-        PlotSquared.get().disable();
-        Bukkit.getScheduler().cancelTasks(this);
+        try {
+            PlotSquared core = PlotSquared.get();
+            if (core != null) core.disable();
+        } finally {
+            Bukkit.getScheduler().cancelTasks(this);
+        }
     }
 
     @Override
@@ -769,7 +519,6 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
         final PluginCommand plotCommand = getCommand("plots");
         if (plotCommand != null) {
             plotCommand.setExecutor(bukkitCommand);
-            plotCommand.setAliases(Arrays.asList("p", "ps", "plotme", "plot"));
             plotCommand.setTabCompleter(bukkitCommand);
         }
     }
@@ -777,11 +526,6 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
     @Override
     public @NonNull File getDirectory() {
         return getDataFolder();
-    }
-
-    @Override
-    public @NonNull File worldContainer() {
-        return Bukkit.getWorldContainer();
     }
 
     @SuppressWarnings("deprecation")
@@ -797,67 +541,53 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                 while (iterator.hasNext()) {
                     Entity entity = iterator.next();
                     //noinspection ConstantValue - getEntitySpawnReason annotated as NotNull, but is not NotNull. lol.
-                    if (PaperSupport.isPaper() && entity.getEntitySpawnReason() != null && "CUSTOM".equals(entity.getEntitySpawnReason().name())) {
+                    if (entity.getEntitySpawnReason() != null && "CUSTOM".equals(entity.getEntitySpawnReason().name())) {
                         continue;
                     }
-                    // Fallback for Spigot not having Entity#getEntitySpawnReason
-                    if (entity.getMetadata("ps_custom_spawned").stream().anyMatch(MetadataValue::asBoolean)) {
-                        continue;
-                    }
-                    // TODO: use (type) pattern matching when targeting java 21
-                    switch (entity.getType().toString()) {
-                        case "EGG":
-                        case "FISHING_HOOK", "FISHING_BOBBER":
-                        case "ENDER_SIGNAL", "EYE_OF_ENDER":
-                        case "AREA_EFFECT_CLOUD":
-                        case "EXPERIENCE_ORB":
-                        case "LEASH_HITCH", "LEASH_KNOT":
-                        case "FIREWORK", "FIREWORK_ROCKET":
-                        case "LIGHTNING", "LIGHTNING_BOLT":
-                        case "WITHER_SKULL":
-                        case "UNKNOWN":
-                        case "PLAYER":
+                    switch (entity.getType()) {
+                        case EGG:
+                        case FISHING_BOBBER:
+                        case EYE_OF_ENDER:
+                        case AREA_EFFECT_CLOUD:
+                        case EXPERIENCE_ORB:
+                        case LEASH_KNOT:
+                        case FIREWORK_ROCKET:
+                        case LIGHTNING_BOLT:
+                        case WITHER_SKULL:
+                        case UNKNOWN:
+                        case PLAYER:
                             // non moving / unmovable
                             continue;
-                        case "THROWN_EXP_BOTTLE", "EXPERIENCE_BOTTLE":
-                        case "SPLASH_POTION", "POTION":
-                        case "SNOWBALL":
-                        case "SHULKER_BULLET":
-                        case "SPECTRAL_ARROW":
-                        case "ENDER_PEARL":
-                        case "ARROW":
-                        case "LLAMA_SPIT":
-                        case "TRIDENT":
+                        case EXPERIENCE_BOTTLE:
+                        case SPLASH_POTION, LINGERING_POTION:
+                        case SNOWBALL:
+                        case SHULKER_BULLET:
+                        case SPECTRAL_ARROW:
+                        case ENDER_PEARL:
+                        case ARROW:
+                        case LLAMA_SPIT:
+                        case TRIDENT:
                             // managed elsewhere | projectile
                             continue;
-                        case "ITEM_FRAME":
-                        case "PAINTING":
+                        case ITEM_FRAME:
+                        case PAINTING:
                             // Not vehicles
                             continue;
-                        case "ARMOR_STAND":
+                        case ARMOR_STAND:
                             // Temporarily classify as vehicle
-                        case "MINECART":
-                        case "MINECART_CHEST":
-                        case "CHEST_MINECART":
-                        case "MINECART_COMMAND":
-                        case "COMMAND_BLOCK_MINECART":
-                        case "MINECART_FURNACE":
-                        case "FURNACE_MINECART":
-                        case "MINECART_HOPPER":
-                        case "HOPPER_MINECART":
-                        case "MINECART_MOB_SPAWNER":
-                        case "SPAWNER_MINECART":
-                        case "END_CRYSTAL":
-                        case "ENDER_CRYSTAL": // Backwards compatibility for 1.20.4
-                        case "MINECART_TNT":
-                        case "TNT_MINECART":
-                        case "CHEST_BOAT":
-                        case "BOAT":
-                        case "ACACIA_BOAT", "BIRCH_BOAT", "CHERRY_BOAT", "DARK_OAK_BOAT", "JUNGLE_BOAT", "MANGROVE_BOAT",
-                             "OAK_BOAT", "PALE_OAK_BOAT", "SPRUCE_BOAT", "BAMBOO_RAFT":
-                        case "ACACIA_CHEST_BOAT", "BIRCH_CHEST_BOAT", "CHERRY_CHEST_BOAT", "DARK_OAK_CHEST_BOAT",
-                             "JUNGLE_CHEST_BOAT", "MANGROVE_CHEST_BOAT", "OAK_CHEST_BOAT", "PALE_OAK_CHEST_BOAT",
-                             "SPRUCE_CHEST_BOAT", "BAMBOO_CHEST_RAFT":
+                        case MINECART:
+                        case CHEST_MINECART:
+                        case COMMAND_BLOCK_MINECART:
+                        case FURNACE_MINECART:
+                        case HOPPER_MINECART:
+                        case SPAWNER_MINECART:
+                        case END_CRYSTAL:
+                        case TNT_MINECART:
+                        case ACACIA_BOAT, BIRCH_BOAT, CHERRY_BOAT, DARK_OAK_BOAT, JUNGLE_BOAT, MANGROVE_BOAT,
+                             OAK_BOAT, PALE_OAK_BOAT, SPRUCE_BOAT, BAMBOO_RAFT:
+                        case ACACIA_CHEST_BOAT, BIRCH_CHEST_BOAT, CHERRY_CHEST_BOAT, DARK_OAK_CHEST_BOAT,
+                             JUNGLE_CHEST_BOAT, MANGROVE_CHEST_BOAT, OAK_CHEST_BOAT, PALE_OAK_CHEST_BOAT,
+                             SPRUCE_CHEST_BOAT, BAMBOO_CHEST_RAFT:
                             if (Settings.Enabled_Components.KILL_ROAD_VEHICLES) {
                                 com.plotsquared.core.location.Location location = BukkitUtil.adapt(entity.getLocation());
                                 Plot plot = location.getPlot();
@@ -883,21 +613,21 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                                 }
                             }
                             continue;
-                        case "SMALL_FIREBALL":
-                        case "FIREBALL":
-                        case "DRAGON_FIREBALL":
-                        case "DROPPED_ITEM", "ITEM":
+                        case SMALL_FIREBALL:
+                        case FIREBALL:
+                        case DRAGON_FIREBALL:
+                        case ITEM:
                             if (Settings.Enabled_Components.KILL_ROAD_ITEMS
-                                    && plotArea.getOwnedPlotAbs(BukkitUtil.adapt(entity.getLocation())) == null) {
+                                    && BukkitUtil.adapt(entity.getLocation()).isPlotRoad()) {
                                 this.removeRoadEntity(entity, iterator);
                             }
                             // dropped item
                             continue;
-                        case "PRIMED_TNT", "TNT":
-                        case "FALLING_BLOCK":
+                        case TNT:
+                        case FALLING_BLOCK:
                             // managed elsewhere
                             continue;
-                        case "SHULKER":
+                        case SHULKER:
                             if (Settings.Enabled_Components.KILL_ROAD_MOBS && (Settings.Enabled_Components.KILL_NAMED_ROAD_MOBS || entity.getCustomName() == null)) {
                                 LivingEntity livingEntity = (LivingEntity) entity;
                                 List<MetadataValue> meta = entity.getMetadata("shulkerPlot");
@@ -939,78 +669,76 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                                 }
                             }
                             continue;
-                        case "ZOMBIFIED_PIGLIN":
-                        case "PIGLIN_BRUTE":
-                        case "LLAMA":
-                        case "DONKEY":
-                        case "MULE":
-                        case "ZOMBIE_HORSE":
-                        case "SKELETON_HORSE":
-                        case "HUSK":
-                        case "ELDER_GUARDIAN":
-                        case "WITHER_SKELETON":
-                        case "STRAY":
-                        case "ZOMBIE_VILLAGER":
-                        case "EVOKER":
-                        case "EVOKER_FANGS":
-                        case "VEX":
-                        case "VINDICATOR":
-                        case "POLAR_BEAR":
-                        case "BAT":
-                        case "BLAZE":
-                        case "CAVE_SPIDER":
-                        case "CHICKEN":
-                        case "COW":
-                        case "CREEPER":
-                        case "ENDERMAN":
-                        case "ENDERMITE":
-                        case "ENDER_DRAGON":
-                        case "GHAST":
-                        case "HAPPY_GHAST": // 1.21.6+
-                        case "GHASTLING": // 1.21.6+
-                        case "GIANT":
-                        case "GUARDIAN":
-                        case "HORSE":
-                        case "IRON_GOLEM":
-                        case "MAGMA_CUBE":
-                        case "MUSHROOM_COW", "MOOSHROOM":
-                        case "OCELOT":
-                        case "PIG":
-                        case "PIG_ZOMBIE":
-                        case "RABBIT":
-                        case "SHEEP":
-                        case "SILVERFISH":
-                        case "SKELETON":
-                        case "SLIME":
-                        case "SNOWMAN", "SNOW_GOLEM":
-                        case "SPIDER":
-                        case "SQUID":
-                        case "VILLAGER":
-                        case "WITCH":
-                        case "WITHER":
-                        case "WOLF":
-                        case "ZOMBIE":
-                        case "PARROT":
-                        case "SALMON":
-                        case "DOLPHIN":
-                        case "TROPICAL_FISH":
-                        case "DROWNED":
-                        case "COD":
-                        case "TURTLE":
-                        case "PUFFERFISH":
-                        case "PHANTOM":
-                        case "ILLUSIONER":
-                        case "CAT":
-                        case "PANDA":
-                        case "FOX":
-                        case "PILLAGER":
-                        case "TRADER_LLAMA":
-                        case "WANDERING_TRADER":
-                        case "RAVAGER":
-                        case "BEE":
-                        case "HOGLIN":
-                        case "PIGLIN":
-                        case "ZOGLIN":
+                        case ZOMBIFIED_PIGLIN:
+                        case PIGLIN_BRUTE:
+                        case LLAMA:
+                        case DONKEY:
+                        case MULE:
+                        case ZOMBIE_HORSE:
+                        case SKELETON_HORSE:
+                        case HUSK:
+                        case ELDER_GUARDIAN:
+                        case WITHER_SKELETON:
+                        case STRAY:
+                        case ZOMBIE_VILLAGER:
+                        case EVOKER:
+                        case EVOKER_FANGS:
+                        case VEX:
+                        case VINDICATOR:
+                        case POLAR_BEAR:
+                        case BAT:
+                        case BLAZE:
+                        case CAVE_SPIDER:
+                        case CHICKEN:
+                        case COW:
+                        case CREEPER:
+                        case ENDERMAN:
+                        case ENDERMITE:
+                        case ENDER_DRAGON:
+                        case GHAST:
+                        case HAPPY_GHAST: // 1.21.6+
+                        case GIANT:
+                        case GUARDIAN:
+                        case HORSE:
+                        case IRON_GOLEM:
+                        case MAGMA_CUBE:
+                        case MOOSHROOM:
+                        case OCELOT:
+                        case PIG:
+                        case RABBIT:
+                        case SHEEP:
+                        case SILVERFISH:
+                        case SKELETON:
+                        case SLIME:
+                        case SNOW_GOLEM:
+                        case SPIDER:
+                        case SQUID:
+                        case VILLAGER:
+                        case WITCH:
+                        case WITHER:
+                        case WOLF:
+                        case ZOMBIE:
+                        case PARROT:
+                        case SALMON:
+                        case DOLPHIN:
+                        case TROPICAL_FISH:
+                        case DROWNED:
+                        case COD:
+                        case TURTLE:
+                        case PUFFERFISH:
+                        case PHANTOM:
+                        case ILLUSIONER:
+                        case CAT:
+                        case PANDA:
+                        case FOX:
+                        case PILLAGER:
+                        case TRADER_LLAMA:
+                        case WANDERING_TRADER:
+                        case RAVAGER:
+                        case BEE:
+                        case HOGLIN:
+                        case PIGLIN:
+                        case ZOGLIN:
                         default: {
                             if (Settings.Enabled_Components.KILL_ROAD_MOBS) {
                                 Location location = entity.getLocation();
@@ -1068,14 +796,9 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
             final @NonNull String worldName,
             final @Nullable String id
     ) {
-        final IndependentPlotGenerator result;
-        if (id != null && id.equalsIgnoreCase("single")) {
-            result = injector().getInstance(SingleWorldGenerator.class);
-        } else {
-            result = injector().getInstance(Key.get(IndependentPlotGenerator.class, DefaultGenerator.class));
-            if (!PlotSquared.get().setupPlotWorld(worldName, id, result)) {
-                return null;
-            }
+        final IndependentPlotGenerator result = injector().getInstance(Key.get(IndependentPlotGenerator.class, DefaultGenerator.class));
+        if (!PlotSquared.get().setupPlotWorld(worldName, id, result)) {
+            return null;
         }
         return (ChunkGenerator) result.specify(worldName);
     }
@@ -1105,50 +828,6 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
     }
 
     @Override
-    public void startMetrics() {
-        if (this.metricsStarted) {
-            return;
-        }
-        this.metricsStarted = true;
-        Metrics metrics = new Metrics(this, BSTATS_ID); // bstats
-        metrics.addCustomChart(new DrilldownPie("area_types", () -> {
-            final Map<String, Map<String, Integer>> map = new HashMap<>();
-            for (final PlotAreaType plotAreaType : PlotAreaType.values()) {
-                final Map<String, Integer> terrainTypes = new HashMap<>();
-                for (final PlotAreaTerrainType plotAreaTerrainType : PlotAreaTerrainType.values()) {
-                    terrainTypes.put(plotAreaTerrainType.name().toLowerCase(), 0);
-                }
-                map.put(plotAreaType.name().toLowerCase(), terrainTypes);
-            }
-            for (final PlotArea plotArea : this.plotAreaManager.getAllPlotAreas()) {
-                final Map<String, Integer> terrainTypeMap = map.get(plotArea.getType().name().toLowerCase());
-                terrainTypeMap.put(
-                        plotArea.getTerrain().name().toLowerCase(),
-                        terrainTypeMap.get(plotArea.getTerrain().name().toLowerCase()) + 1
-                );
-            }
-            return map;
-        }));
-        metrics.addCustomChart(new SimplePie(
-                "premium",
-                () -> PremiumVerification.isPremium() ? "Premium" : "Non-Premium"
-        ));
-        metrics.addCustomChart(new SimplePie("worlds", () -> Settings.Enabled_Components.WORLDS ? "true" : "false"));
-        metrics.addCustomChart(new SimplePie("economy", () -> Settings.Enabled_Components.ECONOMY ? "true" : "false"));
-        metrics.addCustomChart(new SimplePie(
-                "plot_expiry",
-                () -> Settings.Enabled_Components.PLOT_EXPIRY ? "true" : "false"
-        ));
-        metrics.addCustomChart(new SimplePie("database_type", () -> Storage.MySQL.USE ? "MySQL" : "SQLite"));
-        metrics.addCustomChart(new SimplePie(
-                "worldedit_implementation",
-                () -> Bukkit.getPluginManager().getPlugin("FastAsyncWorldEdit") != null ? "FastAsyncWorldEdit" : "WorldEdit"
-        ));
-        metrics.addCustomChart(new SimplePie("offline_mode", () -> Settings.UUID.OFFLINE ? "true" : "false"));
-        metrics.addCustomChart(new SimplePie("offline_mode_force", () -> Settings.UUID.FORCE_LOWERCASE ? "true" : "false"));
-    }
-
-    @Override
     public void unregister(final @NonNull PlotPlayer<?> player) {
         PlotSquared.platform().playerManager().removePlayer(player.getUUID());
     }
@@ -1170,18 +849,11 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
                             .settingsNodesWrapper(new SettingsNodesWrapper(new ConfigurationNode[0], null)).worldName(worldName);
             injector().getInstance(SetupUtils.class).setupWorld(builder);
             world = Bukkit.getWorld(worldName);
-        } else {
-            try {
-                if (!this.plotAreaManager.hasPlotArea(worldName)) {
-                    SetGenCB.setGenerator(BukkitUtil.getWorld(worldName));
-                }
-            } catch (final Exception e) {
-                LOGGER.error("Failed to reload world: {} | {}", world, e.getMessage());
-                Bukkit.getServer().unloadWorld(world, false);
-                return;
-            }
         }
-        assert world != null;
+        if (world == null) {
+            LOGGER.error("Could not load plot world '{}'. Check the generator and world configuration.", worldName);
+            return;
+        }
         ChunkGenerator gen = world.getGenerator();
         if (gen instanceof BukkitPlotGenerator) {
             PlotSquared.get().loadWorld(worldName, (BukkitPlotGenerator) gen);
@@ -1193,74 +865,11 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
     }
 
     @Override
-    public @NonNull String serverNativePackage() {
-        final String name = Bukkit.getServer().getClass().getPackage().getName();
-        String ver = name.substring(name.lastIndexOf('.') + 1);
-        // org.bukkit.craftbukkit is no longer suffixed by a version
-        return ver.equals("craftbukkit") ? "" : ver;
-    }
-
-    @Override
     public @NonNull GeneratorWrapper<?> wrapPlotGenerator(
             final @NonNull String world,
             final @NonNull IndependentPlotGenerator generator
     ) {
         return new BukkitPlotGenerator(world, generator, this.plotAreaManager);
-    }
-
-    @SuppressWarnings("deprecation") // Paper deprecation
-    @Override
-    public @NonNull String pluginsFormatted() {
-        StringBuilder msg = new StringBuilder();
-        List<Plugin> plugins = new ArrayList<>();
-        Collections.addAll(plugins, Bukkit.getServer().getPluginManager().getPlugins());
-        plugins.sort(Comparator.comparing(Plugin::getName));
-        msg.append("Plugins (").append(plugins.size()).append("): \n");
-        for (Plugin p : plugins) {
-            msg.append(" - ").append(p.getName()).append(":").append("\n")
-                    .append("  • Version: ").append(p.getDescription().getVersion()).append("\n")
-                    .append("  • Enabled: ").append(p.isEnabled()).append("\n")
-                    .append("  • Main: ").append(p.getDescription().getMain()).append("\n")
-                    .append("  • Authors: ").append(p.getDescription().getAuthors()).append("\n")
-                    .append("  • Load Before: ").append(p.getDescription().getLoadBefore()).append("\n")
-                    .append("  • Dependencies: ").append(p.getDescription().getDepend()).append("\n")
-                    .append("  • Soft Dependencies: ").append(p.getDescription().getSoftDepend()).append("\n");
-            List<RegisteredServiceProvider<?>> providers = Bukkit.getServicesManager().getRegistrations(p);
-            if (!providers.isEmpty()) {
-                msg.append("  • Provided Services: \n");
-                for (RegisteredServiceProvider<?> provider : providers) {
-                    msg.append("    • ")
-                            .append(provider.getService().getName()).append(" = ")
-                            .append(provider.getProvider().getClass().getName())
-                            .append(" (priority: ").append(provider.getPriority()).append(")")
-                            .append("\n");
-                }
-            }
-        }
-        return msg.toString();
-    }
-
-    @Override
-    @SuppressWarnings({"ConstantConditions", "deprecation"}) // Paper deprecation
-    public @NonNull String worldEditImplementations() {
-        StringBuilder msg = new StringBuilder();
-        if (Bukkit.getPluginManager().getPlugin("FastAsyncWorldEdit") != null) {
-            msg.append("FastAsyncWorldEdit: ").append(Bukkit
-                    .getPluginManager()
-                    .getPlugin("FastAsyncWorldEdit")
-                    .getDescription()
-                    .getVersion());
-        } else if (Bukkit.getPluginManager().getPlugin("AsyncWorldEdit") != null) {
-            msg.append("AsyncWorldEdit: ").append(Bukkit
-                    .getPluginManager()
-                    .getPlugin("AsyncWorldEdit")
-                    .getDescription()
-                    .getVersion()).append("\n");
-            msg.append("WorldEdit: ").append(Bukkit.getPluginManager().getPlugin("WorldEdit").getDescription().getVersion());
-        } else {
-            msg.append("WorldEdit: ").append(Bukkit.getPluginManager().getPlugin("WorldEdit").getDescription().getVersion());
-        }
-        return msg.toString();
     }
 
     @Override
@@ -1270,16 +879,12 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
 
     @Override
     public @NonNull Audience consoleAudience() {
-        return BukkitUtil.BUKKIT_AUDIENCES.console();
+        return Bukkit.getConsoleSender();
     }
 
     @Override
     public @NonNull String pluginName() {
         return this.pluginName;
-    }
-
-    public SingleWorldListener getSingleWorldListener() {
-        return this.singleWorldListener;
     }
 
     @Override
@@ -1295,12 +900,7 @@ public final class BukkitPlatform extends JavaPlugin implements Listener, PlotPl
     @NonNull
     @Override
     public Locale getLocale() {
-        return this.serverLocale;
-    }
-
-    @Override
-    public void setLocale(final @NonNull Locale locale) {
-        throw new UnsupportedOperationException("Cannot replace server locale");
+        return Locale.forLanguageTag(Settings.Enabled_Components.DEFAULT_LOCALE);
     }
 
     @Override

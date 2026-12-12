@@ -30,9 +30,6 @@ import com.plotsquared.core.player.PlayerMetaDataKeys;
 import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
-import com.plotsquared.core.plot.world.SinglePlotArea;
-import com.plotsquared.core.util.EconHandler;
-import com.plotsquared.core.util.PlotExpression;
 import com.plotsquared.core.util.task.RunnableVal2;
 import com.plotsquared.core.util.task.RunnableVal3;
 import net.kyori.adventure.text.Component;
@@ -55,7 +52,7 @@ import javax.annotation.Nullable;
  * PlotSquared command class.
  */
 @CommandDeclaration(command = "plot",
-        aliases = {"plots", "p", "plotsquared", "plot2", "p2", "ps", "2", "plotme", "plotz", "ap"})
+        aliases = {"plots"})
 public class MainCommand extends Command {
 
     private static final Logger LOGGER = LogManager.getLogger("PlotSquared/" + MainCommand.class.getSimpleName());
@@ -76,20 +73,11 @@ public class MainCommand extends Command {
             final Injector injector = PlotSquared.platform().injector();
             final List<Class<? extends Command>> commands = new LinkedList<>();
             commands.add(Caps.class);
-            commands.add(Buy.class);
-            if (Settings.Web.LEGACY_WEBINTERFACE) {
-                LOGGER.warn("Legacy webinterface is used. Please note that it will be removed in future.");
-            }
-            commands.add(Load.class);
             commands.add(Confirm.class);
             commands.add(Template.class);
-            commands.add(Download.class);
             commands.add(Setup.class);
             commands.add(Area.class);
-            commands.add(DebugSaveTest.class);
-            commands.add(DebugLoadTest.class);
             commands.add(CreateRoadSchematic.class);
-            commands.add(DebugAllowUnsafe.class);
             commands.add(RegenAllRoads.class);
             commands.add(Claim.class);
             commands.add(Auto.class);
@@ -108,18 +96,13 @@ public class MainCommand extends Command {
             commands.add(ListCmd.class);
             commands.add(Debug.class);
             commands.add(SchematicCmd.class);
-            commands.add(PluginCmd.class);
             commands.add(Purge.class);
             commands.add(Reload.class);
             commands.add(Merge.class);
-            commands.add(DebugPaste.class);
             commands.add(Unlink.class);
             commands.add(Kick.class);
-            commands.add(Inbox.class);
-            commands.add(Comment.class);
             commands.add(DatabaseCommand.class);
             commands.add(Swap.class);
-            commands.add(Music.class);
             commands.add(DebugRoadRegen.class);
             commands.add(DebugExec.class);
             commands.add(FlagCommand.class);
@@ -138,7 +121,6 @@ public class MainCommand extends Command {
             commands.add(Alias.class);
             commands.add(SetHome.class);
             commands.add(Cluster.class);
-            commands.add(DebugImportWorlds.class);
             commands.add(Backup.class);
 
             if (Settings.Ratings.USE_LIKES) {
@@ -164,13 +146,12 @@ public class MainCommand extends Command {
     }
 
     public static boolean onCommand(final PlotPlayer<?> player, String... args) {
-        final EconHandler econHandler = PlotSquared.platform().econHandler();
         if (args.length >= 1 && args[0].contains(":")) {
             String[] split2 = args[0].split(":");
             if (split2.length == 2) {
                 // Ref: c:v, this will push value to the last spot in the array
-                // ex. /p h:2 SomeUsername
-                // > /p h SomeUsername 2
+                // ex. /plot home:2 SomeUsername
+                // > /plot home SomeUsername 2
                 String[] tmp = new String[args.length + 1];
                 tmp[0] = split2[0];
                 tmp[args.length] = split2[1];
@@ -186,34 +167,11 @@ public class MainCommand extends Command {
                 public void run(final Command cmd, final Runnable success, final Runnable failure) {
                     if (cmd.hasConfirmation(player)) {
                         CmdConfirm.addPending(player, cmd.getUsage(), () -> {
-                            PlotArea area = player.getApplicablePlotArea();
-                            if (area != null && econHandler.isEnabled(area) && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON)) {
-                                PlotExpression priceEval =
-                                        area.getPrices().get(cmd.getFullId());
-                                double price = priceEval != null ? priceEval.evaluate(0d) : 0d;
-                                if (econHandler.getMoney(player) < price) {
-                                    if (failure != null) {
-                                        failure.run();
-                                    }
-                                    return;
-                                }
-                            }
                             if (success != null) {
                                 success.run();
                             }
                         });
                         return;
-                    }
-                    PlotArea area = player.getApplicablePlotArea();
-                    if (area != null && econHandler.isEnabled(area) && !player.hasPermission(Permission.PERMISSION_ADMIN_BYPASS_ECON)) {
-                        PlotExpression priceEval = area.getPrices().get(cmd.getFullId());
-                        double price = priceEval != null ? priceEval.evaluate(0d) : 0d;
-                        if (price != 0d && econHandler.getMoney(player) < price) {
-                            if (failure != null) {
-                                failure.run();
-                            }
-                            return;
-                        }
                     }
                     if (success != null) {
                         success.run();
@@ -277,7 +235,7 @@ public class MainCommand extends Command {
             PlotArea area = data.player().getApplicablePlotArea();
             Plot newPlot = Plot.fromString(area, data.args()[0], data.player());
             return preparePlotArgument(newPlot, data, area)
-                    .thenApply(d -> d.flatMap(x -> prepareFlagArgument(x, area)));
+                    .thenApply(d -> d.flatMap(this::prepareFlagArgument));
         } else {
             return CompletableFuture.completedFuture(Optional.of(data));
         }
@@ -320,13 +278,13 @@ public class MainCommand extends Command {
                 });
     }
 
-    private Optional<CommandExecutionData> prepareFlagArgument(@Nonnull CommandExecutionData data, @Nonnull PlotArea area) {
+    private Optional<CommandExecutionData> prepareFlagArgument(@Nonnull CommandExecutionData data) {
         if (data.args().length >= 2 && !data.args()[0].isEmpty() && data.args()[0].charAt(0) == '-') {
             if ("f".equals(data.args()[0].substring(1))) {
                 return Optional.of(new CommandExecutionData(
                         data.player(),
                         Arrays.copyOfRange(data.args(), 1, data.args().length), // Trimmed command
-                        createForcedConfirmation(data.player(), area),
+                        createForcedConfirmation(),
                         data.whenDone(),
                         data.postCommandData()
                 ));
@@ -339,30 +297,15 @@ public class MainCommand extends Command {
     }
 
     private CompletableFuture<Location> fetchPlotCenterLocation(Plot plot) {
-        if (plot.getArea() instanceof SinglePlotArea && !plot.isLoaded()) {
-            return CompletableFuture.completedFuture(Location.at("", 0, 0, 0));
-        }
         CompletableFuture<Location> future = new CompletableFuture<>();
         plot.getCenter(future::complete);
         return future;
     }
 
-    private @Nonnull RunnableVal3<Command, Runnable, Runnable> createForcedConfirmation(@Nonnull PlotPlayer<?> player,
-                                                                                        @Nullable PlotArea area) {
+    private @Nonnull RunnableVal3<Command, Runnable, Runnable> createForcedConfirmation() {
         return new RunnableVal3<>() {
             @Override
             public void run(Command cmd, Runnable success, Runnable failure) {
-                if (area != null && PlotSquared.platform().econHandler().isEnabled(area)
-                        && Optional.of(area.getPrices().get(cmd.getFullId()))
-                        .map(priceEval -> priceEval.evaluate(0d))
-                        .filter(price -> price != 0d)
-                        .filter(price -> PlotSquared.platform().econHandler().getMoney(player) < price)
-                        .isPresent()) {
-                    if (failure != null) {
-                        failure.run();
-                    }
-                    return;
-                }
                 if (success != null) {
                     success.run();
                 }

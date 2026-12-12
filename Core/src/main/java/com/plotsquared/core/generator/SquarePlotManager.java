@@ -149,6 +149,36 @@ public abstract class SquarePlotManager extends GridPlotManager {
         return PlotId.of(idx, idz);
     }
 
+    /**
+     * Check each distinct plot, road and intersection in a chunk. Within each
+     * rectangle getPlotId uses the same plot id and merged directions.
+     */
+    public boolean hasOwnedPlotInChunk(int blockX, int blockZ) {
+        int width = squarePlotWorld.PLOT_WIDTH;
+        int road = squarePlotWorld.ROAD_WIDTH;
+        int size = width + road;
+        if (width <= 0 || road < 0 || size <= 0) {
+            return true; // Never trim an invalid grid.
+        }
+        int start = (road + 1) / 2;
+        int end = start + width;
+        for (int dx = 0; dx < 16; dx += gridStep(blockX + dx - squarePlotWorld.ROAD_OFFSET_X, size, start, end)) {
+            for (int dz = 0; dz < 16; dz += gridStep(blockZ + dz - squarePlotWorld.ROAD_OFFSET_Z, size, start, end)) {
+                PlotId id = getPlotId(blockX + dx, 1, blockZ + dz);
+                if (id != null && squarePlotWorld.getOwnedPlotAbs(id) != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static int gridStep(int coordinate, int size, int start, int end) {
+        int position = Math.floorMod(coordinate, size);
+        int next = position < start ? start : position < end ? end : size;
+        return next - position;
+    }
+
     @Override
     public PlotId getPlotId(int x, int y, int z) {
         try {

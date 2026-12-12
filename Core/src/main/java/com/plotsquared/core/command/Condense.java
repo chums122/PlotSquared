@@ -78,7 +78,7 @@ public class Condense extends SubCommand {
         }
         PlotArea area = this.plotAreaManager.getPlotAreaByString(args[0]);
         if (area == null || !this.worldUtil.isWorld(area.getWorldName())) {
-            player.sendMessage(TranslatableCaption.of("invalid.invalid_area"));
+            player.sendMessage(TranslatableCaption.of("condense.invalid_area"));
             return false;
         }
         switch (args[1].toLowerCase()) {
@@ -165,7 +165,7 @@ public class Condense extends SubCommand {
                     @Override
                     public void run() {
                         if (!Condense.TASK) {
-                            player.sendMessage(TranslatableCaption.of("debugexec.task_cancelled"));
+                            player.sendMessage(TranslatableCaption.of("condense.task_cancelled"));
                         }
                         if (allPlots.isEmpty()) {
                             Condense.TASK = false;

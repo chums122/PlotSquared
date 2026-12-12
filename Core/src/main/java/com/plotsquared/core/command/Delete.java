@@ -27,9 +27,7 @@ import com.plotsquared.core.permissions.Permission;
 import com.plotsquared.core.player.PlotPlayer;
 import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
-import com.plotsquared.core.util.EconHandler;
 import com.plotsquared.core.util.EventDispatcher;
-import com.plotsquared.core.util.PlotExpression;
 import com.plotsquared.core.util.task.TaskManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.Tag;
@@ -40,22 +38,16 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 @CommandDeclaration(command = "delete",
         permission = "plots.delete",
         usage = "/plot delete",
-        aliases = {"dispose", "del"},
         category = CommandCategory.CLAIMING,
         requiredType = RequiredType.NONE,
         confirmation = true)
 public class Delete extends SubCommand {
 
     private final EventDispatcher eventDispatcher;
-    private final EconHandler econHandler;
 
     @Inject
-    public Delete(
-            final @NonNull EventDispatcher eventDispatcher,
-            final @NonNull EconHandler econHandler
-    ) {
+    public Delete(final @NonNull EventDispatcher eventDispatcher) {
         this.eventDispatcher = eventDispatcher;
-        this.econHandler = econHandler;
     }
 
     @Override
@@ -87,10 +79,6 @@ public class Delete extends SubCommand {
             return false;
         }
         final PlotArea plotArea = plot.getArea();
-        final java.util.Set<Plot> plots = plot.getConnectedPlots();
-        final int currentPlots = Settings.Limit.GLOBAL ?
-                player.getPlotCount() :
-                player.getPlotCount(plot.getWorldName());
         Runnable run = () -> {
             if (plot.getRunning() > 0) {
                 player.sendMessage(TranslatableCaption.of("errors.wait_for_timer"));
@@ -105,17 +93,6 @@ public class Delete extends SubCommand {
             }
             boolean result = plot.getPlotModificationManager().deletePlot(player, () -> {
                 plot.removeRunning();
-                if (this.econHandler.isEnabled(plotArea)) {
-                    PlotExpression valueExr = plotArea.getPrices().get("sell");
-                    double value = plots.size() * valueExr.evaluate(currentPlots);
-                    if (value > 0d) {
-                        this.econHandler.depositMoney(player, value);
-                        player.sendMessage(
-                                TranslatableCaption.of("economy.added_balance"),
-                                TagResolver.resolver("money", Tag.inserting(Component.text(this.econHandler.format(value))))
-                        );
-                    }
-                }
                 player.sendMessage(
                         TranslatableCaption.of("working.deleting_done"),
                         TagResolver.resolver(

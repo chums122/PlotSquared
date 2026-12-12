@@ -39,7 +39,7 @@ import java.util.concurrent.TimeoutException;
 @CommandDeclaration(command = "alias",
         permission = "plots.alias",
         usage = "/plot alias <set | remove> <alias>",
-        aliases = {"setalias", "sa", "name", "rename", "setname", "seta", "nameplot"},
+        aliases = {"setalias", "name", "rename", "setname"},
         category = CommandCategory.SETTINGS,
         requiredType = RequiredType.PLAYER)
 public class Alias extends SubCommand {

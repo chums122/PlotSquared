@@ -36,7 +36,6 @@ import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
-import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.World;
@@ -50,8 +49,8 @@ import org.bukkit.block.Container;
 import org.bukkit.block.data.BlockData;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
-import java.util.ArrayList;
-import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class BukkitQueueCoordinator extends BasicQueueCoordinator {
@@ -114,49 +113,68 @@ public class BukkitQueueCoordinator extends BasicQueueCoordinator {
         chunkCoordinator.cancel();
     }
 
+    // A sparse request must never regenerate the claims between its outermost chunks.
+    private final Set<BlockVector2> regenChunks = new LinkedHashSet<>();
+
+    @Override
+    public void regenChunk(int x, int z) {
+        super.regenChunk(x, z);
+        regenChunks.add(BlockVector2.at(x, z));
+    }
+
+    private Clipboard regenerate(CuboidRegion region) {
+        Clipboard clipboard = new BlockArrayClipboard(region);
+        clipboard.setOrigin(region.getMinimumPoint());
+        if (!getWorld().regenerate(region, clipboard)) {
+            throw new IllegalStateException("WorldEdit could not regenerate " + region);
+        }
+        return clipboard;
+    }
+
+    // Intersect one chunk with the inclusive regeneration bounds in world coordinates.
+    static void visitChunk(
+            int startX, int startZ, int minY, int maxY, BlockVector3 min, BlockVector3 max, Consumer<BlockVector3> visit
+    ) {
+        int endX = Math.min(startX + 15, max.getX());
+        int endZ = Math.min(startZ + 15, max.getZ());
+        int endY = Math.min(maxY, max.getY());
+        for (int y = Math.max(minY, min.getY()); y <= endY; y++) {
+            for (int x = Math.max(startX, min.getX()); x <= endX; x++) {
+                for (int z = Math.max(startZ, min.getZ()); z <= endZ; z++) {
+                    visit.accept(BlockVector3.at(x, y, z));
+                }
+            }
+        }
+    }
+
     @Override
     public boolean enqueue() {
-        final Clipboard regenClipboard;
-        if (isRegen()) {
-            BlockVector3 start = BlockVector3.at(getRegenStart()[0] << 4, getMinY(), getRegenStart()[1] << 4);
-            BlockVector3 end = BlockVector3.at((getRegenEnd()[0] << 4) + 15, getMaxY(), (getRegenEnd()[1] << 4) + 15);
-            Region region = new CuboidRegion(start, end);
-            regenClipboard = new BlockArrayClipboard(region);
-            regenClipboard.setOrigin(start);
-            getWorld().regenerate(region, regenClipboard);
-        } else if (getRegenRegion() != null) {
-            regenClipboard = new BlockArrayClipboard(getRegenRegion());
-            regenClipboard.setOrigin(getRegenRegion().getMinimumPoint());
-            getWorld().regenerate(getRegenRegion(), regenClipboard);
-        } else {
-            regenClipboard = null;
-        }
+        CuboidRegion region = getRegenRegion();
+        Clipboard regionClipboard = region == null ? null : regenerate(region);
         Consumer<BlockVector2> consumer = getChunkConsumer();
         if (consumer == null) {
             consumer = blockVector2 -> {
                 LocalChunk localChunk = getBlockChunks().get(blockVector2);
-                boolean isRegenChunk =
-                        regenClipboard != null && blockVector2.getBlockX() > getRegenStart()[0] && blockVector2.getBlockZ() > getRegenStart()[1]
-                                && blockVector2.getBlockX() < getRegenEnd()[0] && blockVector2.getBlockZ() < getRegenEnd()[1];
                 int sx = blockVector2.getX() << 4;
                 int sz = blockVector2.getZ() << 4;
-                if (isRegenChunk) {
-                    for (int layer = getMinLayer(); layer <= getMaxLayer(); layer++) {
-                        for (int y = 0; y < 16; y++) {
-                            for (int x = 0; x < 16; x++) {
-                                for (int z = 0; z < 16; z++) {
-                                    x += sx;
-                                    y += layer << 4;
-                                    z += sz;
-                                    BaseBlock block = regenClipboard.getFullBlock(BlockVector3.at(x, y, z));
-                                    if (block != null) {
-                                        boolean edge = Settings.QUEUE.UPDATE_EDGES && isEdgeRegen(x & 15, z & 15, blockVector2);
-                                        setWorldBlock(x, y, z, block, blockVector2, edge);
-                                    }
-                                }
-                            }
+                Clipboard clipboard = regionClipboard;
+                if (regenChunks.contains(blockVector2)) {
+                    clipboard = regenerate(new CuboidRegion(getWorld(),
+                            BlockVector3.at(sx, getMinY(), sz), BlockVector3.at(sx + 15, getMaxY(), sz + 15)));
+                }
+                if (clipboard != null) {
+                    Clipboard source = clipboard;
+                    var bounds = source.getRegion();
+                    BlockVector3 min = bounds.getMinimumPoint(), max = bounds.getMaximumPoint();
+                    visitChunk(sx, sz, getMinY(), getMaxY(), min, max, position -> {
+                        BaseBlock block = source.getFullBlock(position);
+                        if (block != null) {
+                            int x = position.getX(), z = position.getZ();
+                            boolean edge = Settings.QUEUE.UPDATE_EDGES && (x == min.getX() || x == max.getX()
+                                    || z == min.getZ() || z == max.getZ());
+                            setWorldBlock(x, position.getY(), z, block, blockVector2, edge);
                         }
-                    }
+                    });
                 }
                 // Allow regen and then blocks to be placed (plot schematic etc)
                 if (localChunk == null) {
@@ -220,18 +238,19 @@ public class BukkitQueueCoordinator extends BasicQueueCoordinator {
                 }
             };
         }
-        Collection<BlockVector2> read = new ArrayList<>();
-        if (getReadChunks().size() > 0) {
-            read.addAll(getReadChunks());
+        Set<BlockVector2> chunks = new LinkedHashSet<>(getBlockChunks().keySet());
+        chunks.addAll(getReadChunks());
+        chunks.addAll(regenChunks);
+        if (region != null) {
+            chunks.addAll(region.getChunks());
         }
         chunkCoordinator =
                 chunkCoordinatorBuilderFactory
                         .create(chunkCoordinatorFactory)
                         .inWorld(getWorld())
-                        .withChunks(getBlockChunks().keySet())
-                        .withChunks(read)
-                        .withInitialBatchSize(3)
-                        .withMaxIterationTime(40)
+                        .withChunks(chunks)
+                        .withInitialBatchSize(Math.max(1, Settings.QUEUE.INITIAL_BATCH_SIZE))
+                        .withMaxIterationTime(Math.max(1, Settings.QUEUE.MAX_ITERATION_TIME))
                         .withThrowableConsumer(Throwable::printStackTrace)
                         .withFinalAction(getCompleteTask())
                         .withConsumer(consumer)
@@ -368,26 +387,6 @@ public class BukkitQueueCoordinator extends BasicQueueCoordinator {
             return true;
         }
         return z < 15 && baseBlocks[ChunkUtil.getJ(x, y, z + 1)] == null;
-    }
-
-    private boolean isEdgeRegen(int x, int z, BlockVector2 blockVector2) {
-        if (x == 0) {
-            LocalChunk localChunkX = getBlockChunks().get(blockVector2.withX(blockVector2.getX() - 1));
-            if (localChunkX == null) {
-                return true;
-            }
-        } else if (x == 15) {
-            LocalChunk localChunkX = getBlockChunks().get(blockVector2.withX(blockVector2.getX() + 1));
-            if (localChunkX == null) {
-                return true;
-            }
-        }
-        if (z == 0) {
-            return getBlockChunks().get(blockVector2.withZ(blockVector2.getZ() - 1)) == null;
-        } else if (z == 15) {
-            return getBlockChunks().get(blockVector2.withZ(blockVector2.getZ() + 1)) == null;
-        }
-        return false;
     }
 
     private SideEffectSet getSideEffectSet(SideEffectState state) {

@@ -24,7 +24,6 @@ import com.plotsquared.core.generator.IndependentPlotGenerator;
 import com.plotsquared.core.location.Location;
 import com.plotsquared.core.location.UncheckedWorldLocation;
 import com.plotsquared.core.plot.PlotArea;
-import com.plotsquared.core.plot.world.SinglePlotArea;
 import com.plotsquared.core.queue.ZeroedDelegateScopedQueueCoordinator;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.LimitedRegion;
@@ -55,7 +54,7 @@ final class BlockStatePopulator extends BlockPopulator {
             @NonNull final LimitedRegion limitedRegion
     ) {
         PlotArea area = UncheckedWorldLocation.at(worldInfo.getName(), chunkX << 4, 0, chunkZ << 4).getPlotArea();
-        if (area == null || (area instanceof HybridPlotWorld hpw && !hpw.populationNeeded()) || area instanceof SinglePlotArea) {
+        if (area == null || (area instanceof HybridPlotWorld hpw && !hpw.populationNeeded())) {
             return;
         }
         LimitedRegionWrapperQueue wrapped = new LimitedRegionWrapperQueue(limitedRegion);

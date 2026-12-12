@@ -52,7 +52,7 @@ import java.util.concurrent.TimeoutException;
 @CommandDeclaration(command = "visit",
         permission = "plots.visit",
         usage = "/plot visit <player> | <alias> | <plot> [area]|[#] [#]",
-        aliases = {"v", "tp", "teleport", "goto", "warp"},
+        aliases = {"tp", "teleport"},
         requiredType = RequiredType.PLAYER,
         category = CommandCategory.TELEPORT)
 public class Visit extends Command {
@@ -194,18 +194,18 @@ public class Visit extends Command {
         int page = Integer.MIN_VALUE;
 
         switch (args.length) {
-            // /p v <player> <area> <page>
+            // /plot visit <player> <area> <page>
             case 3:
                 if (isInvalidPageNr(args[2])) {
                     sendInvalidPageNrMsg(player);
                     return CompletableFuture.completedFuture(false);
                 }
                 page = getPageNr(args[2]);
-                // /p v <player> <area> [page]
-                // /p v <player> [page]
+                // /plot visit <player> <area> [page]
+                // /plot visit <player> [page]
             case 2:
                 // If "case 3" is already through or the argument is not a page number:
-                // -> /p v <player> <area> [page]
+                // -> /plot visit <player> <area> [page]
                 if (page != Integer.MIN_VALUE || isInvalidPageNr(args[1])) {
                     sortByArea = this.plotAreaManager.getPlotAreaByString(args[1]);
                     if (sortByArea == null) {
@@ -243,16 +243,16 @@ public class Visit extends Command {
                     });
                     break;
                 }
-                // -> /p v <player> <page>
+                // -> /plot visit <player> <page>
                 if (isInvalidPageNr(args[1])) {
                     sendInvalidPageNrMsg(player);
                     return CompletableFuture.completedFuture(false);
                 }
                 page = getPageNr(args[1]);
-                // /p v <player> [page]
-                // /p v <uuid> [page]
-                // /p v <plot> [page]
-                // /p v <alias>
+                // /plot visit <player> [page]
+                // /plot visit <uuid> [page]
+                // /plot visit <plot> [page]
+                // /plot visit <alias>
             case 1:
                 final String[] finalArgs = args;
                 int finalPage = page;
@@ -305,7 +305,7 @@ public class Visit extends Command {
                 }
                 break;
             case 0:
-                // /p v is invalid
+                // /plot visit is invalid
                 player.sendMessage(
                         TranslatableCaption.of("commandconfig.command_syntax"),
                         TagResolver.resolver("value", Tag.inserting(Component.text(getUsage())))

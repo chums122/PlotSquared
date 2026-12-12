@@ -46,7 +46,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 
 @CommandDeclaration(command = "trust",
-        aliases = {"t"},
         requiredType = RequiredType.PLAYER,
         usage = "/plot trust <player | *>",
         category = CommandCategory.SETTINGS)

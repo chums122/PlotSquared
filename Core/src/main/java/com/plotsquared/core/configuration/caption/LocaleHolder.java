@@ -48,11 +48,4 @@ public interface LocaleHolder {
      */
     @NonNull Locale getLocale();
 
-    /**
-     * Set the locale for the holder
-     *
-     * @param locale New locale
-     */
-    void setLocale(@NonNull Locale locale);
-
 }

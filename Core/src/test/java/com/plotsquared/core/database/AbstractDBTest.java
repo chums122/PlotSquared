@@ -22,10 +22,8 @@ import com.plotsquared.core.plot.Plot;
 import com.plotsquared.core.plot.PlotArea;
 import com.plotsquared.core.plot.PlotCluster;
 import com.plotsquared.core.plot.PlotId;
-import com.plotsquared.core.plot.comment.PlotComment;
 import com.plotsquared.core.plot.flag.PlotFlag;
 import com.plotsquared.core.util.task.RunnableVal;
-import org.checkerframework.checker.nullness.qual.NonNull;
 
 import java.util.HashMap;
 import java.util.List;
@@ -70,10 +68,6 @@ public class AbstractDBTest implements AbstractDB {
 
     @Override
     public void deleteDenied(Plot plot) {
-    }
-
-    @Override
-    public void deleteComments(Plot plot) {
     }
 
     @Override
@@ -217,25 +211,6 @@ public class AbstractDBTest implements AbstractDB {
 
     @Override
     public void setRating(Plot plot, UUID rater, int value) {
-    }
-
-    @Override
-    public void removeComment(Plot plot, PlotComment comment) {
-    }
-
-    @Override
-    public void clearInbox(Plot plot, String inbox) {
-    }
-
-    @Override
-    public void setComment(Plot plot, PlotComment comment) {
-    }
-
-    @Override
-    public void getComments(
-            @NonNull Plot plot, String inbox,
-            RunnableVal<List<PlotComment>> whenDone
-    ) {
     }
 
     @Override

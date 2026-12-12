@@ -48,6 +48,19 @@ public class YamlConfiguration extends FileConfiguration {
     private final Representer yamlRepresenter = new YamlRepresenter();
     private final Yaml yaml = new Yaml(new YamlConstructor(), yamlRepresenter, yamlOptions);
 
+    /** Required server files must never be replaced with empty defaults after a parse failure. */
+    public static YamlConfiguration loadRequired(File file) {
+        YamlConfiguration config = new YamlConfiguration();
+        try {
+            config.load(file);
+            return config;
+        } catch (IOException | InvalidConfigurationException | RuntimeException failure) {
+            // Parser messages can contain the complete line, including database credentials.
+            throw new IllegalStateException("Cannot read " + file.getName()
+                    + ". Check file permissions and YAML syntax (" + failure.getClass().getSimpleName() + ").");
+        }
+    }
+
     /**
      * Creates a new {@link YamlConfiguration}, loading from the given file.
      *

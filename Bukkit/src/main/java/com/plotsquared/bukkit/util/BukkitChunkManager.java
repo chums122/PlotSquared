@@ -37,7 +37,7 @@ public class BukkitChunkManager extends ChunkManager {
 
     @Override
     public CompletableFuture<?> loadChunk(String world, BlockVector2 chunkLoc, boolean force) {
-        return PaperSupport.getChunkAtAsync(BukkitUtil.getWorld(world), chunkLoc.getX(), chunkLoc.getZ(), force);
+        return BukkitUtil.getWorld(world).getChunkAtAsync(chunkLoc.getX(), chunkLoc.getZ(), force);
     }
 
 }

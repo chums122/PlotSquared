@@ -38,7 +38,6 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 @CommandDeclaration(command = "help",
-        aliases = "?",
         category = CommandCategory.INFO,
         usage = "help [category | #]",
         permission = "plots.use")
